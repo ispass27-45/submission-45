@@ -1,0 +1,83 @@
+get_filename_component(FIDESLIB_CMAKE_DIR "${CMAKE_CURRENT_LIST_FILE}" PATH)
+if(NOT FIDESLIB_BINARY_DIR)
+  include("${FIDESLIB_CMAKE_DIR}/@PROJECT_NAME@Targets.cmake")
+endif()
+
+include(CMakeFindDependencyMacro)
+
+set(FIDESLIB_OPENFHE_PREFIX "@OPENFHE_INSTALL_PREFIX@")
+if(FIDESLIB_OPENFHE_PREFIX)
+  if(NOT OpenFHE_DIR)
+    set(OpenFHE_DIR "${FIDESLIB_OPENFHE_PREFIX}/lib/OpenFHE")
+  endif()
+  list(APPEND CMAKE_PREFIX_PATH "${FIDESLIB_OPENFHE_PREFIX}")
+endif()
+
+set(FIDESLIB_ROCM_PATH "@ROCM_PATH@")
+if(FIDESLIB_ROCM_PATH)
+  if(NOT hip_DIR)
+    set(hip_DIR "${FIDESLIB_ROCM_PATH}/lib/cmake/hip")
+  endif()
+  list(APPEND CMAKE_PREFIX_PATH "${FIDESLIB_ROCM_PATH}")
+endif()
+
+find_dependency(hip)
+find_dependency(OpenFHE 1.6.1 CONFIG)
+find_dependency(rccl CONFIG QUIET)
+
+set(FIDESLIB_INCLUDE_PATH "@CMAKE_INSTALL_PREFIX@/@INSTALL_INCLUDE_DIR@/@PROJECT_NAME@")
+set(FIDESLIB_LIBRARIES_PATH "@CMAKE_INSTALL_PREFIX@/@INSTALL_LIBRARY_DIR@")
+set(FIDESLIB_BINARY_PATH "@CMAKE_INSTALL_PREFIX@/@INSTALL_BINARY_DIR@")
+set(FIDESLIB_DATA_PATH "@CMAKE_INSTALL_PREFIX@/@INSTALL_DATA_DIR@")
+
+set(FIDESLIB_CXX_COMPILER "@CMAKE_CXX_COMPILER@")
+set(FIDESLIB_CXX_FLAGS "@FIX_OMP_FLAGS@")
+
+set(FIDESLIB_ROCM_PATH "@ROCM_PATH@")
+set(FIDESLIB_HIP_ARCHITECTURES "@FIDESLIB_ARCH@")
+set(FIDESLIB_OPENFHE_INCLUDE "${OpenFHE_INCLUDE}")
+set(FIDESLIB_OPENFHE_LIBDIR "${OpenFHE_LIBDIR}")
+
+message(STATUS "Using FIDESlib.")
+
+if(TARGET fideslib::fideslib)
+  target_link_libraries(fideslib::fideslib INTERFACE
+    hip::host
+  )
+
+  if(OpenFHE_INCLUDE)
+    target_include_directories(fideslib::fideslib INTERFACE
+      "${OpenFHE_INCLUDE}"
+      "${OpenFHE_INCLUDE}/core"
+      "${OpenFHE_INCLUDE}/pke"
+      "${OpenFHE_INCLUDE}/binfhe"
+    )
+  endif()
+
+  if(OpenFHE_FOUND AND OpenFHE_LIBDIR)
+    target_link_libraries(fideslib::fideslib INTERFACE
+      "${OpenFHE_LIBDIR}/libOPENFHEpke_static.a"
+      "${OpenFHE_LIBDIR}/libOPENFHEbinfhe_static.a"
+      "${OpenFHE_LIBDIR}/libOPENFHEcore_static.a"
+    )
+  endif()
+
+  target_link_options(fideslib::fideslib INTERFACE
+    -fgpu-rdc
+  )
+
+  if (@rccl_FOUND@)
+    message(STATUS "RCCL found. Linking against RCCL.")
+    if(rccl_FOUND)
+      target_link_libraries(fideslib::fideslib INTERFACE rccl)
+    else()
+      message(WARNING "RCCL was found during configuration, but the target 'rccl' is not available. Please ensure RCCL is properly installed and its CMake configuration files are accessible.")
+    endif()
+  else()
+    message(STATUS "RCCL not found. Skipping RCCL linking.")
+  endif()
+
+  if(EXISTS "@ROCM_PATH@/lib/libroctx64.so")
+    target_link_libraries(fideslib::fideslib INTERFACE "@ROCM_PATH@/lib/libroctx64.so")
+  endif()
+endif()
