@@ -29,7 +29,7 @@ __device__ __forceinline__
         pos1 = __brev(pos1);
         pos1 >>= (logBD);
 
-        T aux_3 = ((T*)G_->psi_no[primeid])[((tid & 1) * (gridDim.x * M) + M * blockIdx.x) << (C_.logN - logn)];
+        T aux_3 = ((T*)G_->psi_no[primeid])[((tid & 1) * (gridDim.x * M) + M * NTT_BID_X) << (C_.logN - logn)];
 
         T aux;
         if constexpr (algo == ALGO_SHOUP) {
@@ -122,7 +122,7 @@ __device__ __forceinline__
                 const int col_init = j & ~2;
                 for (int i = 0; i < M; i += 1) {
                     int4 aux;
-                    const int pos_transp = M * gridDim.x * (col_init + i) + M * blockIdx.x + (j & 2);
+                    const int pos_transp = M * gridDim.x * (col_init + i) + M * NTT_BID_X + (j & 2);
                     const int pos_res = (col_init + i);
 
                     aux = ((int4*)dat)[pos_transp >> 1];
@@ -145,7 +145,7 @@ __device__ __forceinline__
                 int4 temp[4];
                 for (int i = 0; i < M / 2; i += 1) {
                     int4 aux;
-                    const int pos_transp = (M / 2) * (gridDim.x * (col_init + i) + blockIdx.x) + (j & 2);
+                    const int pos_transp = (M / 2) * (gridDim.x * (col_init + i) + NTT_BID_X) + (j & 2);
 
                     aux = ((int4*)dat)[pos_transp >> 1];
                     ((T*)&temp[0])[i] = aux.x;
@@ -340,7 +340,7 @@ __device__ __forceinline__
                         const uint32_t logBD = 32 - __clz(blockDim.x);
                         const uint32_t mask_lo_exp = (((N) >> 1) | ((N >> (logBD)) - 1));
                         const uint32_t clzN = __clz(N) + 2;
-                        const uint32_t block_pos = (blockIdx.x * M + i);
+                        const uint32_t block_pos = (NTT_BID_X * M + i);
 
                         for (int k = 0; k < 2; ++k) {
                             uint32_t br_j = __brev(j + k) >> (32 - logBD);
@@ -441,28 +441,28 @@ __global__ void NTT_(const Global::Globals* Globals,
     const int __grid_constant__ primeid_rescale,
     void** __restrict__ res2,
     void** __restrict__ kskb) {
-    const int primeid = C_.primeid_flattened[primeid_init + blockIdx.y];
+    const int primeid = C_.primeid_flattened[primeid_init + NTT_BID_Y];
     assert(primeid >= 0 && primeid < MAXP);
     if (ISU64(primeid)) {
         NTT__<uint64_t, second, algo, mode>(Globals,
-            (mode == NTT_RESCALE || mode == NTT_MULTPT) && !second ? (uint64_t*)dat[0] : (uint64_t*)dat[blockIdx.y],
+            (mode == NTT_RESCALE || mode == NTT_MULTPT) && !second ? (uint64_t*)dat[0] : (uint64_t*)dat[NTT_BID_Y],
             primeid,
-            (uint64_t*)res[blockIdx.y],
-            pt ? (uint64_t*)pt[blockIdx.y] : nullptr,
+            (uint64_t*)res[NTT_BID_Y],
+            pt ? (uint64_t*)pt[NTT_BID_Y] : nullptr,
             pt_elem,
             primeid_rescale,
-            res2 ? (uint64_t*)res2[blockIdx.y] : nullptr,
-            kskb ? (uint64_t*)kskb[blockIdx.y] : nullptr);
+            res2 ? (uint64_t*)res2[NTT_BID_Y] : nullptr,
+            kskb ? (uint64_t*)kskb[NTT_BID_Y] : nullptr);
     } else {
         NTT__<uint32_t, second, algo, mode>(Globals,
-            (mode == NTT_RESCALE || mode == NTT_MULTPT) && !second ? (uint32_t*)dat[0] : (uint32_t*)dat[blockIdx.y],
+            (mode == NTT_RESCALE || mode == NTT_MULTPT) && !second ? (uint32_t*)dat[0] : (uint32_t*)dat[NTT_BID_Y],
             primeid,
-            (uint32_t*)res[blockIdx.y],
-            pt ? (uint32_t*)pt[blockIdx.y] : nullptr,
+            (uint32_t*)res[NTT_BID_Y],
+            pt ? (uint32_t*)pt[NTT_BID_Y] : nullptr,
             pt_elem,
             primeid_rescale,
-            res2 ? (uint32_t*)res2[blockIdx.y] : nullptr,
-            kskb ? (uint32_t*)kskb[blockIdx.y] : nullptr);
+            res2 ? (uint32_t*)res2[NTT_BID_Y] : nullptr,
+            kskb ? (uint32_t*)kskb[NTT_BID_Y] : nullptr);
     }
 }
 

@@ -14,11 +14,32 @@ __device__ __inline__
     b = c;
 }
 
+#ifndef FIDESLIB_NUM_XCD
+#define FIDESLIB_NUM_XCD 6
+#endif
+#ifndef FIDESLIB_L2_LINE
+#define FIDESLIB_L2_LINE 128
+#endif
+
+__device__ __forceinline__ uint32_t ntt_logical_block() {
+    constexpr uint32_t XCD = FIDESLIB_NUM_XCD, GRP = FIDESLIB_L2_LINE / (4 * sizeof(uint64_t)), CHUNK = XCD * GRP;
+    static_assert(GRP >= 1, "FIDESLIB_L2_LINE below one block's row");
+    const uint32_t G = gridDim.x * gridDim.y;
+    const uint32_t p = blockIdx.x + blockIdx.y * gridDim.x;
+    if (p >= G - G % CHUNK)
+        return p;
+    const uint32_t x = p % XCD, s = p / XCD;
+    return (s / GRP) * CHUNK + x * GRP + (s % GRP);
+}
+
+#define NTT_BID_X (::FIDESlib::ntt_logical_block() % gridDim.x)
+#define NTT_BID_Y (::FIDESlib::ntt_logical_block() / gridDim.x)
+
 #define A(i) (((T*)buffer) + 2 * blockDim.x * (i))
 
-#define OFFSET_T(i) ((blockDim.x * 2 * M) * blockIdx.x + 2 * blockDim.x * (i) + 2 * threadIdx.x)
+#define OFFSET_T(i) ((blockDim.x * 2 * M) * NTT_BID_X + 2 * blockDim.x * (i) + 2 * threadIdx.x)
 
-#define OFFSET_2T(i) ((blockDim.x * M) * blockIdx.x + blockDim.x * (i) + threadIdx.x)
+#define OFFSET_2T(i) ((blockDim.x * M) * NTT_BID_X + blockDim.x * (i) + threadIdx.x)
 
 template <typename T, ALGO algo = ALGO_SHOUP>
 __device__ __forceinline__

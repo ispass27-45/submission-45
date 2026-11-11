@@ -27,7 +27,7 @@ __device__ __forceinline__
         pos1 = __brev(pos1);
         pos1 >>= (logBD);
 
-        T aux_3 = ((T*)G_->inv_psi_no[primeid])[((tid & 1) * (gridDim.x * M) + M * blockIdx.x) << (C_.logN - logn)];
+        T aux_3 = ((T*)G_->inv_psi_no[primeid])[((tid & 1) * (gridDim.x * M) + M * NTT_BID_X) << (C_.logN - logn)];
 
         aux_3 = modmult<ALGO_SHOUP>(aux_3, C_.N, primeid, C_.N_shoup[primeid]);
 
@@ -154,7 +154,7 @@ __device__ __forceinline__
                 const uint32_t logBD = 32 - __clz(blockDim.x);
                 const uint32_t mask_lo_exp = (((N) >> 1) | ((N >> (logBD)) - 1));
                 const uint32_t clzN = __clz(N) + 2;
-                const uint32_t block_pos = (blockIdx.x * M + i);
+                const uint32_t block_pos = (NTT_BID_X * M + i);
 
                 for (int k = 0; k < 2; ++k) {
                     uint32_t br_j = __brev(j + k) >> (32 - logBD);
@@ -236,7 +236,7 @@ __device__ __forceinline__
             const int col_init = j & ~2;
             for (int i = 0; i < M; ++i) {
                 int4 aux;
-                const int pos_trasp = (M * gridDim.x) * (col_init + i) + M * blockIdx.x + (j & 2);
+                const int pos_trasp = (M * gridDim.x) * (col_init + i) + M * NTT_BID_X + (j & 2);
                 const int pos_res = (col_init + i);
                 assert(pos_trasp < gridDim.x * 2 * blockDim.x * M);
                 ((T*)&aux)[0] = A((j & 2))[pos_res];
@@ -248,7 +248,7 @@ __device__ __forceinline__
             const int col_init = j & ~2;
             for (int i = 0; i < M / 2; ++i) {
                 int4 aux;
-                const int pos_trasp = (M / 2) * ((gridDim.x) * (col_init + i) + blockIdx.x) + (j & 2);
+                const int pos_trasp = (M / 2) * ((gridDim.x) * (col_init + i) + NTT_BID_X) + (j & 2);
                 const int pos_res = (col_init + i);
                 assert(pos_trasp < gridDim.x * 2 * blockDim.x * M);
                 aux.x = A(2 * (j & 2))[pos_res];
@@ -305,31 +305,31 @@ __global__ void INTT_(const Global::Globals* Globals,
     void** __restrict__ kskb,
     void** __restrict__ c0,
     void** __restrict__ c0tilde) {
-    const int primeid = C_.primeid_flattened[primeid_init + blockIdx.y];
+    const int primeid = C_.primeid_flattened[primeid_init + NTT_BID_Y];
     if (ISU64(primeid)) {
         INTT__<uint64_t, second, algo, mode>(Globals,
-            (uint64_t*)dat[blockIdx.y],
+            (uint64_t*)dat[NTT_BID_Y],
             primeid,
-            (uint64_t*)res[blockIdx.y],
-            dat2 ? (uint64_t*)dat2[blockIdx.y] : nullptr,
-            res0 ? (uint64_t*)res0[blockIdx.y] : nullptr,
-            res1 ? (uint64_t*)res1[blockIdx.y] : nullptr,
-            kska ? (uint64_t*)kska[blockIdx.y] : nullptr,
-            kskb ? (uint64_t*)kskb[blockIdx.y] : nullptr,
-            c0 ? (uint64_t*)c0[blockIdx.y] : nullptr,
-            c0tilde ? (uint64_t*)c0tilde[blockIdx.y] : nullptr);
+            (uint64_t*)res[NTT_BID_Y],
+            dat2 ? (uint64_t*)dat2[NTT_BID_Y] : nullptr,
+            res0 ? (uint64_t*)res0[NTT_BID_Y] : nullptr,
+            res1 ? (uint64_t*)res1[NTT_BID_Y] : nullptr,
+            kska ? (uint64_t*)kska[NTT_BID_Y] : nullptr,
+            kskb ? (uint64_t*)kskb[NTT_BID_Y] : nullptr,
+            c0 ? (uint64_t*)c0[NTT_BID_Y] : nullptr,
+            c0tilde ? (uint64_t*)c0tilde[NTT_BID_Y] : nullptr);
     } else {
         INTT__<uint32_t, second, algo, mode>(Globals,
-            (uint32_t*)dat[blockIdx.y],
+            (uint32_t*)dat[NTT_BID_Y],
             primeid,
-            (uint32_t*)res[blockIdx.y],
-            dat2 ? (uint32_t*)dat2[blockIdx.y] : nullptr,
-            res0 ? (uint32_t*)res0[blockIdx.y] : nullptr,
-            res1 ? (uint32_t*)res1[blockIdx.y] : nullptr,
-            kska ? (uint32_t*)kska[blockIdx.y] : nullptr,
-            kskb ? (uint32_t*)kskb[blockIdx.y] : nullptr,
-            c0 ? (uint32_t*)c0[blockIdx.y] : nullptr,
-            c0tilde ? (uint32_t*)c0tilde[blockIdx.y] : nullptr);
+            (uint32_t*)res[NTT_BID_Y],
+            dat2 ? (uint32_t*)dat2[NTT_BID_Y] : nullptr,
+            res0 ? (uint32_t*)res0[NTT_BID_Y] : nullptr,
+            res1 ? (uint32_t*)res1[NTT_BID_Y] : nullptr,
+            kska ? (uint32_t*)kska[NTT_BID_Y] : nullptr,
+            kskb ? (uint32_t*)kskb[NTT_BID_Y] : nullptr,
+            c0 ? (uint32_t*)c0[NTT_BID_Y] : nullptr,
+            c0tilde ? (uint32_t*)c0tilde[NTT_BID_Y] : nullptr);
     }
 }
 
