@@ -60,6 +60,17 @@ class LimbPartition {
     void* bufferDECOMPandDIGIT_handle = nullptr;
     void* bufferGATHER_handle = nullptr;
 
+    void*** digitsTable = nullptr;
+
+    void*** hoistTable = nullptr;
+    size_t hoistTableSize = 0;
+
+    enum { TABLE_SCALAR, TABLE_WEIGHTS, TABLE_PTRS, TABLE_OUTPTRS, TABLE_SIZES, TABLE_BATCH, N_TABLES };
+
+    void* tables[N_TABLES] = {};
+    size_t tableSize[N_TABLES] = {};
+    void* table(int t, size_t bytes);
+
     uint32_t GetGridDimX() const;
     uint32_t GetBlockDimX() const;
     uint32_t GetLogN();

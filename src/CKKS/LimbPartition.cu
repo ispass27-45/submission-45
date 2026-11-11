@@ -66,6 +66,18 @@ LimbPartition::LimbPartition(LimbPartition&& l) noexcept
     l.bufferGATHER = nullptr;
     l.bufferDECOMPandDIGIT_handle = nullptr;
     l.bufferGATHER_handle = nullptr;
+    digitsTable = l.digitsTable;
+    l.digitsTable = nullptr;
+    hoistTable = l.hoistTable;
+    hoistTableSize = l.hoistTableSize;
+    l.hoistTable = nullptr;
+    l.hoistTableSize = 0;
+    for (int t = 0; t < N_TABLES; ++t) {
+        tables[t] = l.tables[t];
+        tableSize[t] = l.tableSize[t];
+        l.tables[t] = nullptr;
+        l.tableSize[t] = 0;
+    }
 }
 
 std::vector<VectorGPU<void*>> LimbPartition::generateDecompLimbptr(void** buffer, const std::vector<std::vector<LimbRecord>>& DECOMPmeta, const int device, int offset) {
@@ -116,6 +128,13 @@ LimbPartition::~LimbPartition() {
     HipNvtxRange r(sc::current().function_name());
     HIP_CHECK(hipSetDevice(device));
 
+    if (digitsTable)
+        HIP_CHECK(hipFreeAsync(digitsTable, s.ptr()));
+    if (hoistTable)
+        HIP_CHECK(hipFreeAsync(hoistTable, s.ptr()));
+    for (void* t : tables)
+        if (t)
+            HIP_CHECK(hipFreeAsync(t, s.ptr()));
     limbptr.free(s);
     auxptr.free(s);
     SPECIALlimbptr.free(s);
@@ -723,6 +742,16 @@ void LimbPartition::rescale(int slots) {
         s.wait(STREAM(top));
     }
 
+}
+
+void* LimbPartition::table(const int t, const size_t bytes) {
+    if (tableSize[t] < bytes) {
+        if (tables[t])
+            HIP_CHECK(hipFreeAsync(tables[t], s.ptr()));
+        HIP_CHECK(hipMallocAsync(&tables[t], bytes, s.ptr()));
+        tableSize[t] = bytes;
+    }
+    return tables[t];
 }
 
 void LimbPartition::multPt(const LimbPartition& p, int slots) {
@@ -2271,8 +2300,7 @@ void LimbPartition::multScalar(std::vector<uint64_t>& vector) {
 
     const int limbsize = getLimbSize(*level);
 
-    uint64_t* elems;
-    HIP_CHECK(hipMallocAsync(&elems, vector.size() * sizeof(uint64_t), s.ptr()));
+    auto* elems = static_cast<uint64_t*>(table(TABLE_SCALAR, vector.size() * sizeof(uint64_t)));
 
     HIP_CHECK(hipMemcpyAsync(elems, vector.data(), vector.size() * sizeof(uint64_t), hipMemcpyDefault, s.ptr()));
 
@@ -2290,14 +2318,12 @@ void LimbPartition::multScalar(std::vector<uint64_t>& vector) {
     for (int i = 0; i < limbsize; i += cc.batch) {
         s.wait(STREAM(limb[i]));
     }
-    HIP_CHECK(hipFreeAsync(elems, s.ptr()));
 }
 
 void LimbPartition::addScalar(std::vector<uint64_t>& vector) {
     const int limbsize = getLimbSize(*level);
     HIP_CHECK(hipSetDevice(device));
-    uint64_t* elems;
-    HIP_CHECK(hipMallocAsync(&elems, vector.size() * sizeof(uint64_t), s.ptr()));
+    auto* elems = static_cast<uint64_t*>(table(TABLE_SCALAR, vector.size() * sizeof(uint64_t)));
 
     HIP_CHECK(hipMemcpyAsync(elems, vector.data(), vector.size() * sizeof(uint64_t), hipMemcpyDefault, s.ptr()));
     for (int i = 0; i < limbsize; i += cc.batch) {
@@ -2309,14 +2335,12 @@ void LimbPartition::addScalar(std::vector<uint64_t>& vector) {
     for (int i = 0; i < limbsize; i += cc.batch) {
         s.wait(STREAM(limb[i]));
     }
-    HIP_CHECK(hipFreeAsync(elems, s.ptr()));
 }
 
 void LimbPartition::subScalar(std::vector<uint64_t>& vector) {
     const int limbsize = getLimbSize(*level);
     HIP_CHECK(hipSetDevice(device));
-    uint64_t* elems;
-    HIP_CHECK(hipMallocAsync(&elems, vector.size() * sizeof(uint64_t), s.ptr()));
+    auto* elems = static_cast<uint64_t*>(table(TABLE_SCALAR, vector.size() * sizeof(uint64_t)));
 
     HIP_CHECK(hipMemcpyAsync(elems, vector.data(), vector.size() * sizeof(uint64_t), hipMemcpyDefault, s.ptr()));
     for (int i = 0; i < limbsize; i += cc.batch) {
@@ -2327,7 +2351,6 @@ void LimbPartition::subScalar(std::vector<uint64_t>& vector) {
     for (int i = 0; i < limbsize; i += cc.batch) {
         s.wait(STREAM(limb[i]));
     }
-    HIP_CHECK(hipFreeAsync(elems, s.ptr()));
 }
 
 void LimbPartition::add(const LimbPartition& a, const LimbPartition& b, const bool ext_a, const bool ext_b, int slots_b) {
@@ -2467,16 +2490,14 @@ void LimbPartition::evalLinearWSum(uint32_t n, std::vector<const LimbPartition*>
         s.wait(ps[i]->getS());
     }
 
-    uint64_t* elems;
-    HIP_CHECK(hipMallocAsync(&elems, weights.size() * sizeof(uint64_t), s.ptr()));
+    auto* elems = static_cast<uint64_t*>(table(TABLE_WEIGHTS, weights.size() * sizeof(uint64_t)));
     HIP_CHECK(hipMemcpyAsync(elems, weights.data(), weights.size() * sizeof(uint64_t), hipMemcpyDefault, s.ptr()));
     std::vector<void**> psptr(n, nullptr);
     for (uint32_t i = 0; i < n; ++i) {
         psptr[i] = ps[i]->limbptr.data;
         assert(ps[i]->limb.size() >= limbsize);
     }
-    void*** d_psptr;
-    HIP_CHECK(hipMallocAsync(&d_psptr, psptr.size() * sizeof(void**), s.ptr()));
+    auto* d_psptr = static_cast<void***>(table(TABLE_PTRS, psptr.size() * sizeof(void**)));
     HIP_CHECK(hipMemcpyAsync(d_psptr, psptr.data(), psptr.size() * sizeof(void**), hipMemcpyDefault, s.ptr()));
 
     if (!limb.empty() && limbsize > 0) {
@@ -2487,8 +2508,6 @@ void LimbPartition::evalLinearWSum(uint32_t n, std::vector<const LimbPartition*>
             eval_linear_w_sum_<<<dim3{ (uint32_t)GetGridDimX(), (uint32_t)limbsize }, GetBlockDimX(), 0, s.ptr()>>>(n, limbptr.data, d_psptr, elems, PARTITION(id, 0));
         }
     }
-    HIP_CHECK(hipFreeAsync(elems, s.ptr()));
-    HIP_CHECK(hipFreeAsync(d_psptr, s.ptr()));
     for (uint32_t i = 0; i < n; ++i) {
         ps[i]->getS().wait(s);
     }
@@ -2512,8 +2531,7 @@ void LimbPartition::evalLinearWSumMultiple(int max_n,
         c.s.wait(i->getS());
     }
 
-    uint64_t* elems;
-    HIP_CHECK(hipMallocAsync(&elems, elem.size() * sizeof(uint64_t), c.s.ptr()));
+    auto* elems = static_cast<uint64_t*>(c.table(TABLE_WEIGHTS, elem.size() * sizeof(uint64_t)));
     HIP_CHECK(hipMemcpyAsync(elems, elem.data(), elem.size() * sizeof(uint64_t), hipMemcpyDefault, c.s.ptr()));
     std::vector<void**> inptr(max_n + 2 * out.size(), nullptr);
     void*** outptr = inptr.data() + max_n;
@@ -2526,8 +2544,7 @@ void LimbPartition::evalLinearWSumMultiple(int max_n,
         outptr[i] = out[i]->limbptr.data;
         target_limbsize[i] = out[i]->getLimbSize(*out[i]->level);
     }
-    void*** d_inptr;
-    HIP_CHECK(hipMallocAsync(&d_inptr, inptr.size() * sizeof(void**), c.s.ptr()));
+    auto* d_inptr = static_cast<void***>(c.table(TABLE_PTRS, inptr.size() * sizeof(void**)));
     void*** d_outptr = d_inptr + max_n;
     int* d_target_limbsize = (int*)(d_inptr + max_n + out.size());
     HIP_CHECK(hipMemcpyAsync(d_inptr, inptr.data(), inptr.size() * sizeof(void**), hipMemcpyDefault, c.s.ptr()));
@@ -2535,8 +2552,6 @@ void LimbPartition::evalLinearWSumMultiple(int max_n,
         eval_batched_linear_w_sum_with_bias_<<<dim3{ (uint32_t)c.GetGridDimX(), (uint32_t)limbsize }, c.GetBlockDimX(), c.GetBlockDimX() * sizeof(uint64_t) * out.size(), c.s.ptr()>>>(
             max_n, out.size(), d_outptr, d_inptr, d_target_limbsize, elems, PARTITION(c.id, 0), isC1);
     }
-    HIP_CHECK(hipFreeAsync(elems, c.s.ptr()));
-    HIP_CHECK(hipFreeAsync(d_inptr, c.s.ptr()));
     for (int i = 0; i < max_n; ++i) {
         in[i]->getS().wait(c.s);
     }
@@ -2560,11 +2575,9 @@ void LimbPartition::evalLinearWSumComplex(uint32_t n,
         psptr[i] = ps[i]->limbptr.data;
         assert(ps[i]->limb.size() >= (size_t)limbsize);
     }
-    void*** d_psptr;
-    HIP_CHECK(hipMallocAsync(&d_psptr, psptr.size() * sizeof(void**), s.ptr()));
+    auto* d_psptr = static_cast<void***>(table(TABLE_PTRS, psptr.size() * sizeof(void**)));
     HIP_CHECK(hipMemcpyAsync(d_psptr, psptr.data(), psptr.size() * sizeof(void**), hipMemcpyDefault, s.ptr()));
-    uint64_t* d_w;
-    HIP_CHECK(hipMallocAsync(&d_w, w.size() * sizeof(uint64_t), s.ptr()));
+    auto* d_w = static_cast<uint64_t*>(table(TABLE_WEIGHTS, w.size() * sizeof(uint64_t)));
     HIP_CHECK(hipMemcpyAsync(d_w, w.data(), w.size() * sizeof(uint64_t), hipMemcpyDefault, s.ptr()));
 
     if (!limb.empty() && limbsize > 0) {
@@ -2573,8 +2586,6 @@ void LimbPartition::evalLinearWSumComplex(uint32_t n,
         eval_linear_w_sum_complex_<<<dim3{ (uint32_t)GetGridDimX(), (uint32_t)limbsize }, GetBlockDimX(), shmem, s.ptr()>>>(
             n, limbptr.data, d_psptr, d_w, getGlobals(), PARTITION(id, 0), with_bias);
     }
-    HIP_CHECK(hipFreeAsync(d_psptr, s.ptr()));
-    HIP_CHECK(hipFreeAsync(d_w, s.ptr()));
     for (uint32_t i = 0; i < n; ++i) {
         ps[i]->getS().wait(s);
     }
@@ -2608,14 +2619,10 @@ void LimbPartition::evalLinearWSumComplexMultiple(int max_n,
         target_limbsize[i] = (int)out[i]->getLimbSize(*out[i]->level);
     }
 
-    void*** d_inptr;
-    HIP_CHECK(hipMallocAsync(&d_inptr, inptr.size() * sizeof(void**), c.s.ptr()));
-    void*** d_outptr;
-    HIP_CHECK(hipMallocAsync(&d_outptr, outptr.size() * sizeof(void**), c.s.ptr()));
-    int* d_target_limbsize;
-    HIP_CHECK(hipMallocAsync(&d_target_limbsize, target_limbsize.size() * sizeof(int), c.s.ptr()));
-    uint64_t* d_w;
-    HIP_CHECK(hipMallocAsync(&d_w, w.size() * sizeof(uint64_t), c.s.ptr()));
+    auto* d_inptr = static_cast<void***>(c.table(TABLE_PTRS, inptr.size() * sizeof(void**)));
+    auto* d_outptr = static_cast<void***>(c.table(TABLE_OUTPTRS, outptr.size() * sizeof(void**)));
+    auto* d_target_limbsize = static_cast<int*>(c.table(TABLE_SIZES, target_limbsize.size() * sizeof(int)));
+    auto* d_w = static_cast<uint64_t*>(c.table(TABLE_WEIGHTS, w.size() * sizeof(uint64_t)));
     HIP_CHECK(hipMemcpyAsync(d_inptr, inptr.data(), inptr.size() * sizeof(void**), hipMemcpyDefault, c.s.ptr()));
     HIP_CHECK(hipMemcpyAsync(d_outptr, outptr.data(), outptr.size() * sizeof(void**), hipMemcpyDefault, c.s.ptr()));
     HIP_CHECK(hipMemcpyAsync(d_target_limbsize, target_limbsize.data(), target_limbsize.size() * sizeof(int), hipMemcpyDefault, c.s.ptr()));
@@ -2628,10 +2635,6 @@ void LimbPartition::evalLinearWSumComplexMultiple(int max_n,
             shmem, c.s.ptr()>>>(
             max_n, (int)out.size(), d_outptr, d_inptr, d_w, d_target_limbsize, c.getGlobals(), PARTITION(c.id, 0), isC1);
     }
-    HIP_CHECK(hipFreeAsync(d_inptr, c.s.ptr()));
-    HIP_CHECK(hipFreeAsync(d_outptr, c.s.ptr()));
-    HIP_CHECK(hipFreeAsync(d_target_limbsize, c.s.ptr()));
-    HIP_CHECK(hipFreeAsync(d_w, c.s.ptr()));
     for (int i = 0; i < max_n; ++i)
         in[i]->getS().wait(c.s);
     for (auto& i : out)

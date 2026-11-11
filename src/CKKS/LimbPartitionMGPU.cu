@@ -372,7 +372,14 @@ void LimbPartition::dotKSKfusedMGPU(LimbPartition& out2, const LimbPartition& di
     };
 
     vector_gpu digits{ .size = cc.dnum * 6 };
-    HIP_CHECK(hipMallocAsync(&digits.data, digits.size * sizeof(void**), s.ptr()));
+    if (GRAPH_CAPTURE) {
+        HIP_CHECK(hipMallocAsync(&digits.data, digits.size * sizeof(void**), s.ptr()));
+    } else {
+
+        if (digitsTable == nullptr)
+            HIP_CHECK(hipMallocAsync(&digitsTable, digits.size * sizeof(void**), s.ptr()));
+        digits.data = digitsTable;
+    }
 
     std::vector<void**> h_digits(cc.dnum * 6, nullptr);
     LimbPartition& out1 = *this;
@@ -415,7 +422,8 @@ void LimbPartition::dotKSKfusedMGPU(LimbPartition& out2, const LimbPartition& di
                 out1.limbptr.data, out1.SPECIALlimbptr.data, out2.limbptr.data, out2.SPECIALlimbptr.data, digits.data, i, id, num_special, 0);
         }
     }
-    HIP_CHECK(hipFreeAsync(digits.data, s.ptr()));
+    if (GRAPH_CAPTURE)
+        HIP_CHECK(hipFreeAsync(digits.data, s.ptr()));
 
     src.getS().wait(s);
     out2.s.wait(s);
@@ -440,7 +448,14 @@ void LimbPartition::fusedHoistRotate(int n,
     };
 
     vector_gpu digits{ .size = n * cc.dnum * 6 + cc.dnum * 6 + 4 * n + n };
-    HIP_CHECK(hipMallocAsync(&digits.data, digits.size * sizeof(void**), s.ptr()));
+
+    if (hoistTableSize < static_cast<size_t>(digits.size)) {
+        if (hoistTable)
+            HIP_CHECK(hipFreeAsync(hoistTable, s.ptr()));
+        HIP_CHECK(hipMallocAsync(&hoistTable, digits.size * sizeof(void**), s.ptr()));
+        hoistTableSize = digits.size;
+    }
+    digits.data = hoistTable;
 
     std::vector<void**> h_digits(n * cc.dnum * 6 + cc.dnum * 6 + 4 * n + n, nullptr);
 
@@ -541,7 +556,6 @@ void LimbPartition::fusedHoistRotate(int n,
         c0[i]->s.wait(s);
         c1[i]->s.wait(s);
     }
-    HIP_CHECK(hipFreeAsync(digits.data, s.ptr()));
 
 }
 
@@ -651,9 +665,15 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
     void*** digits;
     if (exec_old != map_exec.end()) {
         digits = exec_old->second.digits;
-    } else {
+    } else if (GRAPH_CAPTURE) {
+
         HIP_CHECK(hipMallocAsync(&digits, 6 * cc.dnum * sizeof(void**), s.ptr()));
 
+    } else {
+
+        if (digitsTable == nullptr)
+            HIP_CHECK(hipMallocAsync(&digitsTable, 6 * cc.dnum * sizeof(void**), s.ptr()));
+        digits = digitsTable;
     }
     HipCheckErrorModNoSync;
     for (int32_t j = 0; j < num_d; ++j) {
@@ -1812,6 +1832,11 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
     ksk_a.getS().wait(s);
     ksk_b.getS().wait(s);
 
+    if (digits != digitsTable) {
+        auto cached = map_exec.find(std::tuple<int, bool>{ *level, moddown });
+        if (cached == map_exec.end() || cached->second.digits != digits)
+            HIP_CHECK(hipFreeAsync(digits, s.ptr()));
+    }
     HIP_CHECK(hipEventDestroy(ev));
 }
 
