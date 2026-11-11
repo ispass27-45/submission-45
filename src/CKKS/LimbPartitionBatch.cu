@@ -15,6 +15,31 @@
 #include "VectorGPU.cuh"
 
 namespace FIDESlib::CKKS {
+
+namespace {
+
+class BatchOrder {
+  public:
+    BatchOrder(Stream& s, std::initializer_list<const std::vector<LimbPartition*>*> groups) : s(s), groups(groups) {
+        for (auto* g : groups)
+            for (auto* p : *g)
+                if (p)
+                    s.wait(p->s);
+    }
+
+    ~BatchOrder() {
+        for (auto* g : groups)
+            for (auto* p : *g)
+                if (p)
+                    p->s.wait(s);
+    }
+
+  private:
+    Stream& s;
+    std::vector<const std::vector<LimbPartition*>*> groups;
+};
+}
+
 void LimbPartition::addBatchManyToOne(std::vector<LimbPartition*>& parta, const std::vector<LimbPartition*>& partb, int stride, double usage, bool sub, bool exta, bool extb) {
     ContextData& cc = parta[0]->cc;
     int limbsize = parta[0]->getLimbSize(*parta[0]->level);
@@ -62,6 +87,7 @@ void LimbPartition::addBatchManyToOne(std::vector<LimbPartition*>& parta, const 
     dim3 sgrid = { grid.x, (uint32_t)slimbsize, grid.z };
 
     Stream& s = parta[0]->s;
+    BatchOrder order(s, { &parta, &partb });
 
     auto* data_ptrs_d = static_cast<void***>(parta[0]->table(TABLE_BATCH, sizeof(void**) * size));
     HIP_CHECK(hipMemcpyAsync(data_ptrs_d, data_ptrs.data(), sizeof(void**) * size, hipMemcpyHostToDevice, s.ptr()));
@@ -145,6 +171,7 @@ void LimbPartition::multPtBatchManyToOne(std::vector<LimbPartition*>& parta, con
     }
 
     Stream& s = parta[0]->s;
+    BatchOrder order(s, { &parta, &partb });
 
     auto* data_ptrs_d = static_cast<void***>(parta[0]->table(TABLE_BATCH, sizeof(void**) * size));
     HIP_CHECK(hipMemcpyAsync(data_ptrs_d, data_ptrs.data(), sizeof(void**) * size, hipMemcpyHostToDevice, s.ptr()));
@@ -188,6 +215,7 @@ void LimbPartition::addScalarBatchManyToOne(std::vector<LimbPartition*>& parta, 
     }
 
     Stream& s = parta[0]->s;
+    BatchOrder order(s, { &parta });
 
     auto* data_ptrs_d = static_cast<void***>(parta[0]->table(TABLE_BATCH, sizeof(void**) * size));
     HIP_CHECK(hipMemcpyAsync(data_ptrs_d, data_ptrs.data(), sizeof(void**) * size, hipMemcpyHostToDevice, s.ptr()));
@@ -238,6 +266,7 @@ void LimbPartition::multScalarBatchManyToOne(std::vector<LimbPartition*>& parta,
     }
 
     Stream& s = parta[0]->s;
+    BatchOrder order(s, { &parta });
 
     auto* data_ptrs_d = static_cast<void***>(parta[0]->table(TABLE_BATCH, sizeof(void**) * size));
     HIP_CHECK(hipMemcpyAsync(data_ptrs_d, data_ptrs.data(), sizeof(void**) * size, hipMemcpyHostToDevice, s.ptr()));
@@ -397,6 +426,7 @@ void LimbPartition::LTdotProductPtBatch(std::vector<LimbPartition*>& out,
     }
 
     Stream& s = in[0]->s;
+    BatchOrder order(s, { &out, &in });
 
     auto* data_ptrs_d = static_cast<void***>(in[0]->table(TABLE_BATCH, sizeof(void**) * size));
     HIP_CHECK(hipMemcpyAsync(data_ptrs_d, data_ptrs.data(), sizeof(void**) * size, hipMemcpyHostToDevice, s.ptr()));
@@ -575,6 +605,7 @@ void LimbPartition::fusedHoistedRotateBatch(std::vector<LimbPartition*>& out,
     }
 
     Stream& s = in[0]->s;
+    BatchOrder order(s, { &out, &in });
 
     auto* data_ptrs_d = static_cast<void***>(in[0]->table(TABLE_BATCH, sizeof(void**) * size));
     HIP_CHECK(hipMemcpyAsync(data_ptrs_d, data_ptrs.data(), sizeof(void**) * size, hipMemcpyHostToDevice, s.ptr()));

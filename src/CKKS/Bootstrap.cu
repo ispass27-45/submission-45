@@ -19,6 +19,26 @@ using namespace FIDESlib::CKKS;
 
 constexpr bool PRINT = false;
 
+namespace {
+
+void waitBootstrapInput(Ciphertext& ct) {
+    if (ct.c0.GPU.size() != 1)
+        return;
+    static hipEvent_t ready[FIDESlib::MAXD][2] = {};
+    for (int c = 0; c < 2; ++c)
+        for (auto& part : (c ? ct.c1 : ct.c0).GPU) {
+            hipEvent_t& ev = ready[part.device][c];
+            HIP_CHECK(hipSetDevice(part.device));
+            if (!ev)
+                HIP_CHECK(hipEventCreateWithFlags(&ev, hipEventDisableTiming));
+            HIP_CHECK(hipEventRecord(ev, part.s.ptr()));
+        }
+    for (int c = 0; c < 2; ++c)
+        for (auto& part : (c ? ct.c1 : ct.c0).GPU)
+            HIP_CHECK(hipEventSynchronize(ready[part.device][c]));
+}
+}
+
 void FIDESlib::CKKS::BootstrapCPUraise(Ciphertext& ctxt,
     const int slots,
     std::shared_ptr<lbcrypto::CryptoContextImpl<lbcrypto::DCRTPolyImpl<bigintdyn::mubintvec<bigintdyn::ubint<expdtype>>>>>& CPUcc,
@@ -496,6 +516,7 @@ void FIDESlib::CKKS::Bootstrap(Ciphertext& ctxt,
     const uint32_t numIterations,
     const uint32_t precision) {
     HipNvtxRange r(sc::current().function_name());
+    waitBootstrapInput(ctxt);
 
     const auto& pre = ctxt.cc.GetBootPrecomputation(slots);
     if (pre.isFBT || pre.isFEFunc) {
@@ -528,6 +549,7 @@ void FIDESlib::CKKS::BootstrapStCFirst(Ciphertext& ctxt,
     const uint32_t numIterations,
     const uint32_t precision) {
     HipNvtxRange r(sc::current().function_name());
+    waitBootstrapInput(ctxt);
 
     const auto& pre = ctxt.cc.GetBootPrecomputation(slots);
     if (pre.isFBT || pre.isFEFunc) {

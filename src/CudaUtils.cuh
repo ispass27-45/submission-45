@@ -120,6 +120,12 @@ class Event;
 
 extern std::map<void*, int> free;
 
+void stream_clock_work(hipStream_t s);
+
+void stream_clock_barrier();
+
+void stream_clock_forget(hipEvent_t ev);
+
 void stream_capture_begin(hipStream_t origin);
 void stream_capture_end();
 
@@ -138,6 +144,7 @@ class Stream {
 
     hipStream_t ptr() {
         updated = false;
+        stream_clock_work(ptr_);
         return ptr_;
     }
 

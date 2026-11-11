@@ -108,7 +108,7 @@ void LimbPartition::rescaleMGPU(int slots) {
                 for (uint32_t i = 0; i < cc.GPUid.size(); ++i) {
                     if (i == static_cast<uint32_t>(id)) {
 
-                        stream.wait(cc.top_limb_stream[top_gpu]);
+                        stream.wait_recorded(cc.top_limb_stream[top_gpu]);
                         HIP_CHECK(hipMemcpyPeerAsync(buffer, cc.GPUid[i], cc.top_limb_buffer[top_gpu], cc.GPUid[top_gpu], N * sizeof(uint64_t), stream.ptr()));
                     }
                     HipCheckErrorModNoSync;
@@ -175,12 +175,14 @@ void LimbPartition::rescaleMGPU(int slots) {
         }
     }
     if (cc.GPUid.size() > 1) {
+        if (MEMCPY_PEER && cc.limbGPUid[*level].x != static_cast<uint32_t>(id))
+            stream.record();
         openmp_synchronize();
         if (MEMCPY_PEER) {
             if (cc.limbGPUid[*level].x == static_cast<uint32_t>(id)) {
                 for (uint32_t i = 0; i < cc.GPUid.size(); ++i) {
                     if (i != static_cast<uint32_t>(id)) {
-                        stream.wait(cc.top_limb_stream[i]);
+                        stream.wait_recorded(cc.top_limb_stream[i]);
                     }
                 }
             }
@@ -265,22 +267,15 @@ void LimbPartition::doubleRescaleMGPU(LimbPartition& partition) {
                         {
 
                             if (limbsize > 0) {
-                                stream[0]->wait(cc.top_limb_stream[top_gpu]);
-                                stream[1]->wait(cc.top_limb_stream2[top_gpu]);
+
+                                stream[0]->wait_recorded(cc.top_limb_stream[top_gpu]);
+                                stream[1]->wait_recorded(cc.top_limb_stream2[top_gpu]);
 
                                 HIP_CHECK(hipMemcpyPeerAsync(
                                     buffer[0], cc.GPUid[i], cc.top_limb_buffer[top_gpu], cc.GPUid[top_gpu], cc.N * sizeof(uint64_t), stream[0]->ptr()));
                                 HIP_CHECK(hipMemcpyPeerAsync(
                                     buffer[1], cc.GPUid[i], cc.top_limb_buffer2[top_gpu], cc.GPUid[top_gpu], cc.N * sizeof(uint64_t), stream[1]->ptr()));
 
-                                HipCheckErrorModNoSync;
-                                stream[0]->record();
-                                stream[1]->record();
-                                HipCheckErrorModNoSync;
-                                HIP_CHECK(hipSetDevice(cc.GPUid[top_gpu]));
-                                HipCheckErrorModNoSync;
-                                cc.top_limb_stream[top_gpu].wait(*stream[0]);
-                                cc.top_limb_stream2[top_gpu].wait(*stream[1]);
                                 HipCheckErrorModNoSync;
                             }
                         }
@@ -361,6 +356,20 @@ void LimbPartition::doubleRescaleMGPU(LimbPartition& partition) {
         }
     }
 
+    if (cc.GPUid.size() > 1 && MEMCPY_PEER) {
+        const uint32_t top_gpu = cc.limbGPUid[*level].x;
+        if (top_gpu != static_cast<uint32_t>(id)) {
+            stream[0]->record();
+            stream[1]->record();
+        }
+        openmp_synchronize();
+        if (top_gpu == static_cast<uint32_t>(id))
+            for (size_t i = 0; i < cc.GPUid.size(); ++i)
+                if (i != top_gpu) {
+                    stream[0]->wait_recorded(cc.top_limb_stream[i]);
+                    stream[1]->wait_recorded(cc.top_limb_stream2[i]);
+                }
+    }
 }
 
 void LimbPartition::dotKSKfusedMGPU(LimbPartition& out2, const LimbPartition& digitSrc, const LimbPartition& ksk_a, const LimbPartition& ksk_b, const LimbPartition& src) {
@@ -1078,7 +1087,7 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
                 }
                 for (uint32_t i = 0; i < cc.GPUid.size(); ++i) {
                     if (static_cast<uint32_t>(id) != i)
-                        stream.wait(cc.digitStream[d][i]);
+                        stream.wait_recorded(cc.digitStream[d][i]);
                 }
                 if (MEMCPY_PEER && capture) {
                     if (SERIAL_MGPU_PRINT)
@@ -1434,7 +1443,7 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
 
                 for (uint32_t i = 0; i < cc.GPUid.size(); ++i) {
                     if (static_cast<uint32_t>(id) != i)
-                        stream.wait(i_ == 0 ? *external_s[i] : *external_s0[i]);
+                        stream.wait_recorded(i_ == 0 ? *external_s[i] : *external_s0[i]);
                 }
 
                 if (MEMCPY_PEER && capture) {
@@ -2167,7 +2176,7 @@ void LimbPartition::modupMGPU(LimbPartition& aux, const std::vector<uint64_t*>& 
                 }
                 for (size_t i = 0; i < cc.GPUid.size(); ++i) {
                     if (static_cast<size_t>(id) != i)
-                        stream.wait(cc.digitStream[d][i]);
+                        stream.wait_recorded(cc.digitStream[d][i]);
                 }
                 if (MEMCPY_PEER && capture) {
                     *thread_stop[id] += 1;
@@ -2431,7 +2440,7 @@ void LimbPartition::modupMGPU(LimbPartition& aux, const std::vector<uint64_t*>& 
         openmp_synchronize();
         for (uint32_t i = 0; i < cc.GPUid.size(); ++i) {
             if (static_cast<uint32_t>(id) != i) {
-                s.wait(*external_s[i]);
+                s.wait_recorded(*external_s[i]);
             }
         }
     }
@@ -2579,7 +2588,7 @@ void LimbPartition::moddownMGPU(LimbPartition& auxLimbs, bool ntt, bool free_spe
 
             for (uint32_t i = 0; i < cc.GPUid.size(); ++i) {
                 if (static_cast<uint32_t>(id) != i)
-                    stream.wait(cc.digitStream2.at(0).at(i));
+                    stream.wait_recorded(cc.digitStream2.at(0).at(i));
             }
         }
     }
@@ -2711,12 +2720,13 @@ void LimbPartition::moddownMGPU(LimbPartition& auxLimbs, bool ntt, bool free_spe
             }
         } else if (PEER_ACCESS) {
             s.record();
+            cc.digitStream2.at(0).at(id).record();
             openmp_synchronize();
             for (uint32_t j = 0; j < cc.GPUid.size(); ++j) {
                 if (j != static_cast<uint32_t>(id)) {
                     Stream& stream_ = cc.digitStream2.at(0).at(j);
-                    s.wait(stream_);
-                    auxLimbs.s.wait(stream_);
+                    s.wait_recorded(stream_);
+                    auxLimbs.s.wait_recorded(stream_);
                     HipCheckErrorModNoSync;
                 }
             }

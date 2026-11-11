@@ -6,6 +6,7 @@
 #include <list>
 #include <set>
 #include <string>
+#include <thread>
 
 #include <iostream>
 #include <roctracer/roctx.h>
@@ -23,7 +24,12 @@
 #include <set>
 #include <sstream>
 #include <sys/syscall.h>
+#include <unordered_map>
 #include <vector>
+
+namespace FIDESlib::CKKS {
+extern bool GRAPH_CAPTURE;
+}
 
 namespace FIDESlib {
 
@@ -318,8 +324,10 @@ void ccl_before(hipStream_t s) {
     int d;
     HIP_CHECK(hipStreamGetDevice(s, &d));
     std::lock_guard<std::mutex> g(ccl_mu);
-    if (ccl_last[d])
+    if (ccl_last[d]) {
         HIP_CHECK(hipStreamWaitEvent(s, ccl_last[d], 0));
+        stream_clock_work(s);
+    }
 }
 
 void ccl_after(hipStream_t s) {
@@ -410,6 +418,151 @@ void Stream::capture_end() {
     HIP_CHECK(hipStreamSynchronize(0));
 }
 
+namespace {
+std::atomic<uint64_t> stream_barriers{ 0 };
+
+struct StreamClocks {
+    std::mutex mu;
+    std::unordered_map<hipStream_t, int> index;
+    std::vector<std::vector<uint64_t>> clock;
+    std::unordered_map<hipEvent_t, std::vector<uint64_t>> recorded;
+    std::vector<std::thread::id> owner;
+    std::vector<uint64_t> owner_barrier;
+    std::vector<bool> shared;
+
+    int idx(hipStream_t s) {
+        auto it = index.find(s);
+        if (it != index.end())
+            return it->second;
+        const int n = static_cast<int>(clock.size());
+        index.emplace(s, n);
+        for (auto& c : clock)
+            c.resize(n + 1, 0);
+        clock.emplace_back(n + 1, 0);
+        owner.emplace_back(std::this_thread::get_id());
+        owner_barrier.push_back(~0ull);
+        shared.push_back(false);
+        return n;
+    }
+
+    void use(int q) {
+        const uint64_t now = omp_in_parallel() ? stream_barriers.load() : ~0ull;
+        if (owner[q] != std::this_thread::get_id()) {
+            if (now != ~0ull && now == owner_barrier[q])
+                shared[q] = true;
+            owner[q] = std::this_thread::get_id();
+        }
+        owner_barrier[q] = now;
+    }
+
+    bool covers(int w, const std::vector<uint64_t>& snap) const {
+        const auto& mine = clock[w];
+        for (size_t t = 0; t < snap.size(); ++t)
+            if (snap[t] > mine[t])
+                return false;
+        return true;
+    }
+
+    void merge(int w, const std::vector<uint64_t>& snap) {
+        auto& mine = clock[w];
+        for (size_t t = 0; t < snap.size(); ++t)
+            mine[t] = std::max(mine[t], snap[t]);
+    }
+};
+
+StreamClocks& clocks() {
+    static StreamClocks* c = new StreamClocks;
+    return *c;
+}
+
+bool skip_redundant_waits() {
+    static const bool on = !CKKS::GRAPH_CAPTURE;
+    return on;
+}
+}
+
+void stream_clock_barrier() {
+    stream_barriers.fetch_add(1);
+}
+
+void stream_clock_work(hipStream_t s) {
+    if (s == nullptr || !skip_redundant_waits())
+        return;
+    auto& c = clocks();
+    std::lock_guard<std::mutex> g(c.mu);
+    const int q = c.idx(s);
+    c.use(q);
+    ++c.clock[q][q];
+}
+
+void stream_clock_forget(hipEvent_t ev) {
+    if (ev == nullptr || !skip_redundant_waits())
+        return;
+    auto& c = clocks();
+    std::lock_guard<std::mutex> g(c.mu);
+    c.recorded.erase(ev);
+}
+
+namespace {
+
+void clock_record(hipEvent_t ev, hipStream_t s) {
+    if (s == nullptr || !skip_redundant_waits())
+        return;
+    auto& c = clocks();
+    std::lock_guard<std::mutex> g(c.mu);
+    const int q = c.idx(s);
+    c.use(q);
+    if (c.shared[q])
+        c.recorded.erase(ev);
+    else
+        c.recorded[ev] = c.clock[q];
+}
+
+void clock_waited(hipStream_t waiter, hipEvent_t ev) {
+    if (waiter == nullptr || !skip_redundant_waits())
+        return;
+    auto& c = clocks();
+    std::lock_guard<std::mutex> g(c.mu);
+    const int w = c.idx(waiter);
+    auto it = c.recorded.find(ev);
+    if (it != c.recorded.end())
+        c.merge(w, it->second);
+    else
+        ++c.clock[w][w];
+}
+
+bool clock_stale(hipEvent_t ev, hipStream_t s) {
+    if (s == nullptr || !skip_redundant_waits())
+        return false;
+    auto& c = clocks();
+    std::lock_guard<std::mutex> g(c.mu);
+    auto it = c.recorded.find(ev);
+    if (it == c.recorded.end())
+        return false;
+    const int q = c.idx(s);
+    const auto& now = c.clock[q];
+    for (size_t t = 0; t < now.size(); ++t)
+        if (static_cast<int>(t) != q && now[t] > (t < it->second.size() ? it->second[t] : 0))
+            return true;
+    return false;
+}
+
+bool clock_redundant(hipStream_t waiter, hipStream_t src, hipEvent_t src_ev, bool src_updated) {
+    if (waiter == nullptr || !skip_redundant_waits())
+        return false;
+    auto& c = clocks();
+    std::lock_guard<std::mutex> g(c.mu);
+    const int w = c.idx(waiter);
+    const int q = c.idx(src);
+    if (c.shared[q])
+        return false;
+    if (!src_updated)
+        return c.covers(w, c.clock[q]);
+    auto it = c.recorded.find(src_ev);
+    return it != c.recorded.end() && c.covers(w, it->second);
+}
+}
+
 void Stream::record(bool external) {
 
     HipCheckErrorModNoSync;
@@ -419,6 +572,7 @@ void Stream::record(bool external) {
     assert(ev != nullptr);
     HIP_CHECK(hipEventRecordWithFlags(ev, ptr_, external ? hipEventRecordExternal : hipEventRecordDefault));
     updated = true;
+    clock_record(ev, ptr_);
 #endif
 }
 
@@ -426,8 +580,12 @@ void Stream::wait_recorded(const Stream& s) {
     if (ptr_ == 0 || s.ptr_ == 0 || ptr_ == s.ptr_)
         return;
 #if !DISABLE_STREAMS
-    assert(s.updated);
+
+    if (clock_redundant(ptr_, s.ptr_, s.ev, true))
+        return;
     capture_aware_wait(ptr_, s.ev, s.ptr_, hipEventWaitDefault);
+
+    stream_clock_work(ptr_);
     this->updated = false;
 #endif
 }
@@ -435,21 +593,29 @@ void Stream::wait_recorded(const Stream& s) {
 void Stream::wait(Stream& s, bool external) {
 #if !DISABLE_STREAMS
 
-    if (  s.ptr_ == 0 || ptr_ == s.ptr_) {
+    if (ptr_ == 0)
+        return;
+    if (s.ptr_ == 0 || ptr_ == s.ptr_) {
         updated = false;
         return;
     }
 
     assert(s.ev != nullptr);
+    if (s.updated && clock_stale(s.ev, s.ptr_))
+        s.updated = false;
+    if (!external && clock_redundant(ptr_, s.ptr_, s.ev, s.updated))
+        return;
     if (!s.updated) {
         assert(!external);
         HipCheckErrorModNoSync;
         HIP_CHECK(hipEventRecordWithFlags(s.ev, s.ptr_, hipEventRecordDefault));
         s.updated = true;
+        clock_record(s.ev, s.ptr_);
         HipCheckErrorModNoSync;
     }
     HipCheckErrorModNoSync;
     capture_aware_wait(ptr_, s.ev, s.ptr_, external ? hipEventWaitExternal : hipEventWaitDefault);
+    clock_waited(ptr_, s.ev);
     this->updated = false;
 #endif
     HipCheckErrorModNoSync;
@@ -458,6 +624,8 @@ void Stream::wait(Stream& s, bool external) {
 void Stream::wait(hipStream_t s) {
 #if !DISABLE_STREAMS
 
+    if (ptr_ == 0)
+        return;
     if (s == 0 || s == ptr_) {
         updated = false;
         return;
@@ -466,11 +634,13 @@ void Stream::wait(hipStream_t s) {
     assert(ev != nullptr);
     HipCheckErrorModNoSync;
     HIP_CHECK(hipEventRecordWithFlags(ev, s, hipEventRecordDefault));
+    stream_clock_forget(ev);
     updated = false;
     HipCheckErrorModNoSync;
 
     HipCheckErrorModNoSync;
     capture_aware_wait(ptr_, ev, s, hipEventWaitDefault);
+    stream_clock_work(ptr_);
 #endif
     HipCheckErrorModNoSync;
 }
@@ -508,6 +678,7 @@ void Stream::init(int priority) {
     static int assigner_idx[MAXD] = { 0 };
     if (ptr_) {
 
+        stream_clock_forget(ev);
         HIP_CHECK(hipEventDestroy(ev));
 
         ptr_ = nullptr;
@@ -535,6 +706,7 @@ void Stream::init(int priority) {
 #endif
 
     HIP_CHECK(hipEventCreateWithFlags(&ev, hipEventDisableTiming));
+    stream_clock_forget(ev);
 
 #else
     ptr_ = nullptr;
@@ -555,6 +727,7 @@ Stream::~Stream() {
         ptr_ = nullptr;
     }
     if (ev) {
+        stream_clock_forget(ev);
         HIP_CHECK(hipEventDestroy(ev));
         ev = nullptr;
     }
@@ -637,6 +810,7 @@ void* GPUmalloc(int id, int bytes, hipStream_t stream, bool cache) {
         s[id].record();
         HipCheckErrorModNoSync;
         HIP_CHECK(hipStreamWaitEvent(stream, s[id].ev));
+        stream_clock_work(stream);
 
         HipCheckErrorModNoSync;
         mempool_lock[id].lock();
@@ -692,6 +866,15 @@ void streamCallback(void* userData) {
 
 thread_local bool gpufree_presynced = false;
 
+static hipEvent_t null_barrier_event(int id) {
+    static hipEvent_t ev[MAXG] = {};
+    if (ev[id] == nullptr) {
+        HIP_CHECK(hipEventCreateWithFlags(&ev[id], hipEventDisableTiming));
+        HIP_CHECK(hipEventRecord(ev[id], nullptr));
+    }
+    return ev[id];
+}
+
 void GPUfree(void* ptr, int id, int bytes, hipStream_t stream, bool cache) {
     if (bytes < 64 * 1024) {
         int next_pow2 = 1024;
@@ -712,8 +895,16 @@ void GPUfree(void* ptr, int id, int bytes, hipStream_t stream, bool cache) {
         }
         HipCheckErrorModNoSync;
 
-        if (!gpufree_presynced)
-            s[id].wait(stream);
+        if (!gpufree_presynced) {
+            if (stream == nullptr) {
+                int dev;
+                HIP_CHECK(hipGetDevice(&dev));
+                HIP_CHECK(hipSetDevice(id));
+                HIP_CHECK(hipStreamWaitEvent(nullptr, null_barrier_event(id), 0));
+                HIP_CHECK(hipSetDevice(dev));
+            } else
+                s[id].wait(stream);
+        }
 
         HipCheckErrorModNoSync;
         mempool_lock[id].lock();

@@ -1,4 +1,5 @@
 #include "parallel_for.hpp"
+#include "CudaUtils.cuh"
 #include <cassert>
 #include <omp.h>
 
@@ -11,8 +12,14 @@ void FIDESlib::parallel_for(int init, int end, int increment, const std::functio
         f(i);
 
     }
+    if (omp_get_level() == 0)
+        stream_clock_barrier();
 }
 
 void FIDESlib::openmp_synchronize() {
 #pragma omp barrier
+    if (omp_get_level() == 1) {
+#pragma omp single
+        stream_clock_barrier();
+    }
 }
