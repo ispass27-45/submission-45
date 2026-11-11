@@ -24,7 +24,7 @@ void evalChebyshevSeries(Ciphertext& ctxt, const KeySwitchingKey& keySwitchingKe
 void applyDoubleAngleIterations(Ciphertext& ctxt, int its, const KeySwitchingKey& kskEval);
 
 void FIDESlib::CKKS::approxModReduction(Ciphertext& ctxtEnc, Ciphertext& ctxtEncI, const KeySwitchingKey& keySwitchingKey, uint64_t post) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
 
     if constexpr (PRINT)
         std::cout << "Approx mod red start " << ctxtEnc.getLevel() << " " << ctxtEnc.NoiseLevel << std::endl;
@@ -91,7 +91,7 @@ void FIDESlib::CKKS::approxModReduction(Ciphertext& ctxtEnc, Ciphertext& ctxtEnc
 }
 
 void FIDESlib::CKKS::approxModReductionSparse(Ciphertext& ctxtEnc, uint64_t post) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
     ContextData& cc = ctxtEnc.cc;
 
     KeySwitchingKey& keySwitchingKey = cc.GetEvalKey(ctxtEnc.keyID);
@@ -128,7 +128,7 @@ void FIDESlib::CKKS::approxModReductionSparse(Ciphertext& ctxtEnc, uint64_t post
 }
 
 void FIDESlib::CKKS::multIntScalar(Ciphertext& ctxt, uint64_t op) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
     std::vector<uint64_t> op_(ctxt.getLevel() + 1, op);
     ctxt.c0.multScalar(op_);
     ctxt.c1.multScalar(op_);
@@ -156,7 +156,7 @@ void innerEvalChebyshevPS(const Ciphertext& x,
     int level_offset = 0,
     PS_MODE mode = FULL,
     PSRecordFused<Scalar>* psRecord = nullptr, const std::vector<Ciphertext*>&T2_norescale = {}) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     const FIDESlib::CKKS::Context& cc_ = x.cc_;
 
     uint32_t k2m2k = k * (1 << (m - 1)) - k;
@@ -337,7 +337,7 @@ static void evalChebyshevSeriesLinear(Ciphertext& ctxt, const std::vector<Scalar
 
 template <typename Scalar>
 void evalChebyshevSeries(Ciphertext& ctxt, std::vector<Scalar>& coefficients, double lower_bound, double upper_bound) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto degree = lbcrypto::Degree(coefficients);
 
@@ -484,7 +484,7 @@ static inline uint32_t msbOf(uint64_t v) {
 
 template <typename T>
 SeriesPowers evalPowersLinear(Ciphertext& x, const std::vector<T>& coefficients, bool fused = false) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     const uint32_t k = static_cast<uint32_t>(coefficients.size()) - 1;
     std::vector<bool> indices(k, false);
 
@@ -544,7 +544,7 @@ SeriesPowers evalPowersLinear(Ciphertext& x, const std::vector<T>& coefficients,
 
 template <typename T>
 SeriesPowers evalPowersPS(Ciphertext& x, uint32_t degree, bool fused = false) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     auto degs = lbcrypto::ComputeDegreesPS(degree);
     const uint32_t k = degs[0];
     const uint32_t m = degs[1];
@@ -630,7 +630,7 @@ SeriesPowers evalPowersPS(Ciphertext& x, uint32_t degree, bool fused = false) {
 
 template <typename T>
 SeriesPowers evalPowers(Ciphertext& ctxt, const std::vector<T>& coefficients, bool fused) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     uint32_t d = lbcrypto::Degree(coefficients);
     if (d < 5)
         return evalPowersLinear<T>(ctxt, coefficients, fused);
@@ -640,7 +640,7 @@ SeriesPowers evalPowers(Ciphertext& ctxt, const std::vector<T>& coefficients, bo
 template <typename T>
 void evalPartialLinearWSum(Ciphertext& out, const std::vector<Ciphertext>& ctxs, const std::vector<T>& weights,
                            uint32_t limit) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     ContextData& cc = ctxs[0].cc;
     if (cc.rescaleTechnique == FIXEDMANUAL) {
         out.multScalar(ctxs[0], weights[1]);
@@ -693,7 +693,7 @@ void innerEvalPolyPS(const Ciphertext& x,
     uint32_t m,
     const std::vector<Ciphertext>& powers,
     const std::vector<Ciphertext>& powers2) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     FIDESlib::CKKS::Context cc_ = x.cc_;
 
     uint32_t k2m2k = k * (1 << (m - 1)) - k;
@@ -801,7 +801,7 @@ Ciphertext evalPolyLinearWithPrecomp(const std::vector<Ciphertext>& powers, cons
 
 template <typename T>
 Ciphertext evalPolyPSWithPrecomp(const SeriesPowers& sp, const std::vector<T>& coefficients) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     const auto& powers = sp.powers;
     const auto& powers2 = sp.powers2;
     const Ciphertext& power2km1 = sp.power2km1;
@@ -833,7 +833,7 @@ void innerEvalPolyPSFused(Ciphertext& out,
     int level_offset = 0,
     PS_FUSED_MODE mode = FUSED_FULL,
     PSRecordFused<T>* record = nullptr,const std::vector<Ciphertext>&powers2_norescale = {}) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     FIDESlib::CKKS::Context cc_ = out.cc_;
 
     if (out.keyID.empty() && !powers.empty())
@@ -960,7 +960,7 @@ void innerEvalPolyPSFused(Ciphertext& out,
 
 template <typename T>
 Ciphertext evalPolyPSWithPrecompFused(SeriesPowers& sp, const std::vector<T>& coefficients) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     const uint32_t k = sp.k;
     const uint32_t m = sp.m;
     FIDESlib::CKKS::Context cc_ = sp.cc_;
@@ -1001,7 +1001,7 @@ Ciphertext evalPolyPSWithPrecompFused(SeriesPowers& sp, const std::vector<T>& co
 
 template <typename T>
 Ciphertext evalPolyWithPrecomp(SeriesPowers& sp, const std::vector<T>& coefficients, bool fused) {
-    FIDESlib::HipNvtxRange r(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     uint32_t d = lbcrypto::Degree(coefficients);
     if (d < 5) {
 
@@ -1040,7 +1040,7 @@ template FIDESlib::CKKS::Ciphertext FIDESlib::CKKS::evalPolyWithPrecomp<double>(
 template FIDESlib::CKKS::Ciphertext FIDESlib::CKKS::evalPolyWithPrecomp<std::complex<double>>(FIDESlib::CKKS::SeriesPowers&, const std::vector<std::complex<double>>&, bool);
 
 void applyDoubleAngleIterations(Ciphertext& ctxt, int its, const KeySwitchingKey& kskEval) {
-    FIDESlib::HipNvtxRange r_(std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r_(sc::current().function_name());
     ContextData& cc = ctxt.cc;
     int32_t r = its;
 

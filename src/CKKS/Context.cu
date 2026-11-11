@@ -37,7 +37,7 @@ std::vector<std::pair<std::pair<Parameters, Parameters>, std::unique_ptr<std::ma
 bool OK = false;
 
 ContextData::ContextData(const Parameters& param_, const std::vector<int>& devs, const int secBits)
-: my_range(loc, LIFETIME), param((HipNvtxStart(std::string{ sc::current().function_name() }.substr()), param_)), precom(), logN(param.logN), N(1 << logN),
+: my_range(loc, LIFETIME), param((HipNvtxStart(sc::current().function_name()), param_)), precom(), logN(param.logN), N(1 << logN),
   rescaleTechnique(translateRescalingTechnique(param.scalingTechnique)), L(param.L), logQ(computeLogQ(L, param.primes)), batch(param.batch), GPUid(devs),
   dnum((validateDnum(GPUid, param.dnum)  )), GPUdigits(generateGPUdigits(dnum, GPUid)), prime((param.primes.resize(L + 1), param.primes)),
   meta{ generateMeta(GPUid, dnum, GPUdigits, prime, param) }, logQ_d(computeLogQ_d(dnum, meta, prime)), K(computeK(logQ_d, param.Sprimes, param)),
@@ -61,6 +61,8 @@ ContextData::ContextData(const Parameters& param_, const std::vector<int>& devs,
         OK = false;
         return;
     }
+
+    bindHostToDevices(GPUid);
 
     auto [constants, globals] = SetupConstants<Parameters>(prime, meta, specialPrime, specialMeta.at(0), decompMeta, digitMeta, GPUdigits, GPUid, N, param);
 
@@ -1075,7 +1077,7 @@ __global__ void dummy() {
 
 void SetCurrentContext(Context& cc) {
     if (cc != currentContext) {
-        HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+        HipNvtxRange r(sc::current().function_name());
         currentContext = cc;
         if (currentContext) {
 
@@ -1140,7 +1142,7 @@ bool HasSecretSwitchingKey(const Context& a, const Context& b, const KeyHash& ke
 }
 
 KeySwitchingKey& GetSecretSwitchingKey(const Context& a, const Context& b, const KeyHash& key_b) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
 
     for (auto& i : map_param_switch) {
         if (i.first.first == a->param && i.first.second == b->param) {

@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <unistd.h>
+#include <vector>
 
 #ifdef __HIP_PLATFORM_AMD__
 #define __grid_constant__
@@ -19,8 +20,8 @@ int GetTargetThreads(int id);
 
 enum NVTX_CATEGORIES { NONE, LIFETIME, FUNCTION };
 
-void HipNvtxStart(const std::string msg, NVTX_CATEGORIES cat = FUNCTION, int val = 0);
-void HipNvtxStop(const std::string msg = "", NVTX_CATEGORIES cat = FUNCTION);
+void HipNvtxStart(const char* msg, NVTX_CATEGORIES cat = FUNCTION, int val = 0);
+void HipNvtxStop(const char* msg = "", NVTX_CATEGORIES cat = FUNCTION);
 
 using NvtxLifetimeBytesProvider = std::function<uint64_t()>;
 void HipNvtxLifetimeRegisterBytes(const std::string& msg, const void* obj, const NvtxLifetimeBytesProvider& getter, const std::string& component = "");
@@ -29,12 +30,12 @@ void HipNvtxLifetimeRefresh(const std::string& msg);
 std::string HipNvtxFormatBytes(uint64_t bytes);
 
 class HipNvtxRange {
-    const std::string msg;
+    const char* const msg;
     const NVTX_CATEGORIES cat;
     bool valid = true;
 
   public:
-    explicit HipNvtxRange(const std::string msg, NVTX_CATEGORIES cat = FUNCTION, int val = 0) : msg(msg), cat(cat) {
+    explicit HipNvtxRange(const char* msg, NVTX_CATEGORIES cat = FUNCTION, int val = 0) : msg(msg), cat(cat) {
         HipNvtxStart(msg, cat, val);
     }
 
@@ -50,6 +51,8 @@ class HipNvtxRange {
 };
 
 int getNumDevices();
+
+void bindHostToDevices(const std::vector<int>& devs);
 
 void HipHostSync();
 

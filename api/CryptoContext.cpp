@@ -134,7 +134,7 @@ static std::unordered_map<PKESchemeFeature, lbcrypto::PKESchemeFeature> PKESchem
 };
 
 CryptoContextImpl<DCRTPoly>::~CryptoContextImpl() {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (this->loaded) {
         auto& context_gpu = std::any_cast<FIDESlib::CKKS::Context&>(this->gpu);
         FIDESlib::CKKS::DeregisterCryptoContextGPU(context_gpu);
@@ -144,33 +144,33 @@ CryptoContextImpl<DCRTPoly>::~CryptoContextImpl() {
 }
 
 void CryptoContextImpl<DCRTPoly>::Enable(PKESchemeFeature feature) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     auto& context = std::any_cast<lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
     context->Enable(PKESchemeFeatureMap[feature]);
 }
 
 void CryptoContextImpl<DCRTPoly>::Enable(uint32_t featureMask) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     auto& context = std::any_cast<lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
     context->Enable(featureMask);
 }
 
 uint32_t CryptoContextImpl<DCRTPoly>::GetCyclotomicOrder() const {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
     return context->GetCyclotomicOrder();
 }
 
 uint32_t CryptoContextImpl<DCRTPoly>::GetRingDimension() const {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
     return context->GetRingDimension();
 }
 
 double CryptoContextImpl<DCRTPoly>::GetPreScaleFactor(uint32_t slots) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (!this->loaded) {
-        FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+        FIDESlib::HipNvtxRange r(sc::current().function_name());
         OPENFHE_THROW("CryptoContext not loaded to any device");
     }
     auto& context_gpu = std::any_cast<FIDESlib::CKKS::Context&>(this->gpu);
@@ -178,19 +178,19 @@ double CryptoContextImpl<DCRTPoly>::GetPreScaleFactor(uint32_t slots) {
 }
 
 void CryptoContextImpl<DCRTPoly>::SetAutoLoadPlaintexts(bool autoload) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     this->auto_load_plaintexts = autoload;
 }
 
 void CryptoContextImpl<DCRTPoly>::SetAutoLoadCiphertexts(bool autoload) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     this->auto_load_ciphertexts = autoload;
 }
 
 void CryptoContextImpl<DCRTPoly>::SetDevices(const std::vector<int>& devices) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (this->loaded) {
-        FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+        FIDESlib::HipNvtxRange r(sc::current().function_name());
         OPENFHE_THROW("SetDevices must be called before LoadContext");
     }
 
@@ -198,7 +198,7 @@ void CryptoContextImpl<DCRTPoly>::SetDevices(const std::vector<int>& devices) {
 }
 
 void CryptoContextImpl<DCRTPoly>::LoadContext(const PublicKey<DCRTPoly>& publicKey) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (this->loaded || this->devices.empty())
         return;
 
@@ -245,7 +245,7 @@ void CryptoContextImpl<DCRTPoly>::LoadContext(const PublicKey<DCRTPoly>& publicK
 }
 
 void CryptoContextImpl<DCRTPoly>::LoadPlaintext(Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (pt->loaded || this->devices.empty())
         return;
 
@@ -264,7 +264,7 @@ void CryptoContextImpl<DCRTPoly>::LoadPlaintext(Plaintext& pt) {
 }
 
 void CryptoContextImpl<DCRTPoly>::LoadCiphertext(Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (ct->loaded || this->devices.empty())
         return;
 
@@ -284,7 +284,7 @@ void CryptoContextImpl<DCRTPoly>::LoadCiphertext(Ciphertext<DCRTPoly>& ct) {
 }
 
 void CryptoContextImpl<DCRTPoly>::UnloadCiphertext(Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (!ct->loaded)
         return;
 
@@ -298,7 +298,7 @@ void CryptoContextImpl<DCRTPoly>::UnloadCiphertext(Ciphertext<DCRTPoly>& ct) {
 }
 
 KeyPair<DCRTPoly> CryptoContextImpl<DCRTPoly>::KeyGen() {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     auto& context = std::any_cast<lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
     auto keys = context->KeyGen();
 
@@ -313,7 +313,7 @@ KeyPair<DCRTPoly> CryptoContextImpl<DCRTPoly>::KeyGen() {
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalMultKeyGen(const PrivateKey<DCRTPoly>& sk) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (!this->devices.empty() && this->loaded) {
         OPENFHE_THROW("EvalMultKeyGen must be called before LoadContext");
@@ -325,7 +325,7 @@ void CryptoContextImpl<DCRTPoly>::EvalMultKeyGen(const PrivateKey<DCRTPoly>& sk)
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalRotateKeyGen(const PrivateKey<DCRTPoly>& sk, const std::vector<int32_t>& steps) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (!this->devices.empty() && this->loaded) {
         OPENFHE_THROW("EvalRotateKeyGen must be called before LoadContext");
@@ -346,7 +346,7 @@ uint32_t CryptoContextImpl<DCRTPoly>::ResolveBootstrapSlots(uint32_t slots) cons
 }
 
 void CryptoContextImpl<DCRTPoly>::RecordBootstrapMode(uint32_t slot, fideslib::BootstrapMode mode) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     CheckBootstrapModeConflict(slot, mode);
     bootstrap_mode[slot] = mode;
 }
@@ -389,7 +389,7 @@ void CryptoContextImpl<DCRTPoly>::RequireBootstrapPrecomputation(uint32_t slot, 
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalBootstrapSetup(const std::vector<uint32_t>& levelBudget, std::vector<uint32_t> dim1, uint32_t slots, uint32_t correctionFactor, bool precompute, bool btsfirstboot) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->loaded) {
         OPENFHE_THROW("Context is already loaded");
@@ -430,7 +430,7 @@ void CryptoContextImpl<DCRTPoly>::EvalBootstrapSetup(const std::vector<uint32_t>
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalBootstrapKeyGen(const PrivateKey<DCRTPoly>& secretKey, uint32_t slots) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->loaded) {
         OPENFHE_THROW("Context is already loaded");
@@ -446,7 +446,7 @@ void CryptoContextImpl<DCRTPoly>::EvalBootstrapKeyGen(const PrivateKey<DCRTPoly>
 }
 
 bool CryptoContextImpl<DCRTPoly>::SerializeEvalMultKey(std::ostream& ser, const fideslib::SerType& sertype, const std::string& keyTag) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     bool res;
     switch (sertype) {
     case fideslib::SerType::BINARY:
@@ -464,7 +464,7 @@ bool CryptoContextImpl<DCRTPoly>::SerializeEvalMultKey(std::ostream& ser, const 
 }
 
 bool CryptoContextImpl<DCRTPoly>::SerializeEvalAutomorphismKey(std::ostream& ser, const SerType& sertype, const std::string& keyTag) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     bool res;
     switch (sertype) {
     case SerType::BINARY:
@@ -482,7 +482,7 @@ bool CryptoContextImpl<DCRTPoly>::SerializeEvalAutomorphismKey(std::ostream& ser
 }
 
 bool CryptoContextImpl<DCRTPoly>::DeserializeEvalMultKey(std::istream& ser, const SerType& sertype) const {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (!this->devices.empty() && this->loaded) {
         OPENFHE_THROW("DeserializeEvalMultKey must be called before LoadContext");
@@ -505,7 +505,7 @@ bool CryptoContextImpl<DCRTPoly>::DeserializeEvalMultKey(std::istream& ser, cons
 }
 
 bool CryptoContextImpl<DCRTPoly>::DeserializeEvalAutomorphismKey(std::istream& ser, const SerType& sertype) const {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (!this->devices.empty() && this->loaded) {
         OPENFHE_THROW("DeserializeEvalAutomorphismKey must be called before LoadContext");
@@ -532,7 +532,7 @@ Plaintext CryptoContextImpl<DCRTPoly>::MakeCKKSPackedPlaintext(const std::vector
     uint32_t level,
     const std::shared_ptr<void> params,
     uint32_t slots) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto& context = std::any_cast<lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
     auto pt = context->MakeCKKSPackedPlaintext(value, noiseScaleDeg, level, nullptr, slots);
@@ -552,7 +552,7 @@ Plaintext CryptoContextImpl<DCRTPoly>::MakeCKKSPackedPlaintext(const std::vector
 
 Plaintext
 CryptoContextImpl<DCRTPoly>::MakeCKKSPackedPlaintext(const std::vector<double>& value, size_t noiseScaleDeg, uint32_t level, const std::shared_ptr<void> params, uint32_t slots) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto& context = std::any_cast<lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
     auto pt = context->MakeCKKSPackedPlaintext(value, noiseScaleDeg, level, nullptr, slots);
@@ -571,7 +571,7 @@ CryptoContextImpl<DCRTPoly>::MakeCKKSPackedPlaintext(const std::vector<double>& 
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::Encrypt(Plaintext& pt, const PublicKey<DCRTPoly>& pk) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto& context = std::any_cast<lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
     const auto& pkImpl = std::any_cast<const lbcrypto::PublicKey<lbcrypto::DCRTPoly>&>(pk->pimpl);
@@ -591,12 +591,12 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::Encrypt(Plaintext& pt, const P
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::Encrypt(const PublicKey<DCRTPoly>& pk, Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return Encrypt(pt, pk);
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::Encrypt(Plaintext& pt, const PrivateKey<DCRTPoly>& sk) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto& context = std::any_cast<lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
     const auto& skImpl = std::any_cast<const lbcrypto::PrivateKey<lbcrypto::DCRTPoly>&>(sk->pimpl);
@@ -616,12 +616,12 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::Encrypt(Plaintext& pt, const P
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::Encrypt(const PrivateKey<DCRTPoly>& sk, Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return Encrypt(pt, sk);
 }
 
 DecryptResult CryptoContextImpl<DCRTPoly>::Decrypt(Ciphertext<DCRTPoly>& ct, const PrivateKey<DCRTPoly>& sk, Plaintext* pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (pt == nullptr) {
         OPENFHE_THROW("Plaintext pointer is null");
@@ -684,12 +684,12 @@ DecryptResult CryptoContextImpl<DCRTPoly>::Decrypt(Ciphertext<DCRTPoly>& ct, con
 }
 
 DecryptResult CryptoContextImpl<DCRTPoly>::Decrypt(const PrivateKey<DCRTPoly>& sk, Ciphertext<DCRTPoly>& ct, Plaintext* pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return Decrypt(ct, sk, pt);
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalNegate(const Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -710,7 +710,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalNegate(const Ciphertext<DC
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalNegateInPlace(Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -729,7 +729,7 @@ void CryptoContextImpl<DCRTPoly>::EvalNegateInPlace(Ciphertext<DCRTPoly>& ct) {
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAdd(const Ciphertext<DCRTPoly>& ct1, const Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -754,7 +754,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAdd(const Ciphertext<DCRTP
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAdd(const Ciphertext<DCRTPoly>& ct, Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -778,12 +778,12 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAdd(const Ciphertext<DCRTP
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAdd(Plaintext& pt, const Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return EvalAdd(ct, pt);
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAdd(const Ciphertext<DCRTPoly>& ct, double scalar) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -804,12 +804,12 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAdd(const Ciphertext<DCRTP
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAdd(double scalar, const Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return EvalAdd(ct, scalar);
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalAddInPlace(Ciphertext<DCRTPoly>& ct1, const Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -830,7 +830,7 @@ void CryptoContextImpl<DCRTPoly>::EvalAddInPlace(Ciphertext<DCRTPoly>& ct1, cons
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalAddInPlace(Ciphertext<DCRTPoly>& ct1, Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -851,12 +851,12 @@ void CryptoContextImpl<DCRTPoly>::EvalAddInPlace(Ciphertext<DCRTPoly>& ct1, Plai
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalAddInPlace(Plaintext& pt, Ciphertext<DCRTPoly>& ct1) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     EvalAddInPlace(ct1, pt);
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalAddInPlace(Ciphertext<DCRTPoly>& ct1, double scalar) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -874,12 +874,12 @@ void CryptoContextImpl<DCRTPoly>::EvalAddInPlace(Ciphertext<DCRTPoly>& ct1, doub
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalAddInPlace(double scalar, Ciphertext<DCRTPoly>& ct1) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     EvalAddInPlace(ct1, scalar);
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAddMutable(Ciphertext<DCRTPoly>& ct1, Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -903,7 +903,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAddMutable(Ciphertext<DCRT
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAddMutable(Ciphertext<DCRTPoly>& ct, Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -926,12 +926,12 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAddMutable(Ciphertext<DCRT
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAddMutable(Plaintext& pt, Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return EvalAddMutable(ct, pt);
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalAddMutableInPlace(Ciphertext<DCRTPoly>& ct1, Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -951,7 +951,7 @@ void CryptoContextImpl<DCRTPoly>::EvalAddMutableInPlace(Ciphertext<DCRTPoly>& ct
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAddMany(const std::vector<Ciphertext<DCRTPoly>>& ciphertexts) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (ciphertexts.empty()) {
         OPENFHE_THROW("EvalAddMany: input ciphertext vector is empty");
@@ -1006,7 +1006,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalAddMany(const std::vector<
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalAddManyInPlace(std::vector<Ciphertext<DCRTPoly>>& ciphertexts) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (ciphertexts.empty()) {
         OPENFHE_THROW("EvalAddManyInPlace: input ciphertext vector is empty");
@@ -1054,7 +1054,7 @@ void CryptoContextImpl<DCRTPoly>::EvalAddManyInPlace(std::vector<Ciphertext<DCRT
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSub(const Ciphertext<DCRTPoly>& ct1, const Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1079,7 +1079,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSub(const Ciphertext<DCRTP
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSub(const Ciphertext<DCRTPoly>& ct, Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1104,7 +1104,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSub(const Ciphertext<DCRTP
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSub(Plaintext& pt, const Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1131,7 +1131,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSub(Plaintext& pt, const C
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSub(const Ciphertext<DCRTPoly>& ct, double scalar) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1153,7 +1153,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSub(const Ciphertext<DCRTP
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSub(double scalar, const Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1177,7 +1177,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSub(double scalar, const C
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalSubInPlace(Ciphertext<DCRTPoly>& ct1, const Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1198,7 +1198,7 @@ void CryptoContextImpl<DCRTPoly>::EvalSubInPlace(Ciphertext<DCRTPoly>& ct1, cons
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalSubInPlace(Ciphertext<DCRTPoly>& ct1, double scalar) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1216,7 +1216,7 @@ void CryptoContextImpl<DCRTPoly>::EvalSubInPlace(Ciphertext<DCRTPoly>& ct1, doub
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalSubInPlace(double scalar, Ciphertext<DCRTPoly>& ct1) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1236,7 +1236,7 @@ void CryptoContextImpl<DCRTPoly>::EvalSubInPlace(double scalar, Ciphertext<DCRTP
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSubMutable(Ciphertext<DCRTPoly>& ct1, Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -1260,7 +1260,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSubMutable(Ciphertext<DCRT
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSubMutable(Ciphertext<DCRTPoly>& ct, Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -1283,13 +1283,13 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSubMutable(Ciphertext<DCRT
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSubMutable(Plaintext& pt, Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     return EvalSub(pt, ct);
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalSubMutableInPlace(Ciphertext<DCRTPoly>& ct1, Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -1309,7 +1309,7 @@ void CryptoContextImpl<DCRTPoly>::EvalSubMutableInPlace(Ciphertext<DCRTPoly>& ct
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMult(const Ciphertext<DCRTPoly>& ct1, const Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1334,7 +1334,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMult(const Ciphertext<DCRT
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMult(const Ciphertext<DCRTPoly>& ct1, Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1359,12 +1359,12 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMult(const Ciphertext<DCRT
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMult(Plaintext& pt, const Ciphertext<DCRTPoly>& ct1) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return EvalMult(ct1, pt);
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMult(const Ciphertext<DCRTPoly>& ct1, double scalar) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1386,12 +1386,12 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMult(const Ciphertext<DCRT
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMult(double scalar, const Ciphertext<DCRTPoly>& ct1) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return EvalMult(ct1, scalar);
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalMultInPlace(Ciphertext<DCRTPoly>& ct1, Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1413,7 +1413,7 @@ void CryptoContextImpl<DCRTPoly>::EvalMultInPlace(Ciphertext<DCRTPoly>& ct1, Pla
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalMultInPlace(Ciphertext<DCRTPoly>& ct1, double scalar) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1431,12 +1431,12 @@ void CryptoContextImpl<DCRTPoly>::EvalMultInPlace(Ciphertext<DCRTPoly>& ct1, dou
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalMultInPlace(double scalar, Ciphertext<DCRTPoly>& ct1) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     EvalMultInPlace(ct1, scalar);
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMultMutable(Ciphertext<DCRTPoly>& ct1, Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -1460,7 +1460,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMultMutable(Ciphertext<DCR
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMultMutable(Ciphertext<DCRTPoly>& ct, Plaintext& pt) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -1483,12 +1483,12 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMultMutable(Ciphertext<DCR
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalMultMutable(Plaintext& pt, Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return EvalMultMutable(ct, pt);
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalMultMutableInPlace(Ciphertext<DCRTPoly>& ct1, Ciphertext<DCRTPoly>& ct2) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -1509,7 +1509,7 @@ void CryptoContextImpl<DCRTPoly>::EvalMultMutableInPlace(Ciphertext<DCRTPoly>& c
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSquare(const Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -1530,7 +1530,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSquare(const Ciphertext<DC
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalSquareInPlace(Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1548,12 +1548,12 @@ void CryptoContextImpl<DCRTPoly>::EvalSquareInPlace(Ciphertext<DCRTPoly>& ct) {
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalSquareMutable(Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return EvalSquare(ct);
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalRotate(const Ciphertext<DCRTPoly>& ciphertext, int32_t index) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     {
         FIDESlib::HipNvtxRange r("API_fallback");
@@ -1579,7 +1579,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalRotate(const Ciphertext<DC
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalRotateInPlace(Ciphertext<DCRTPoly>& ciphertext, int32_t index) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
@@ -1596,7 +1596,7 @@ void CryptoContextImpl<DCRTPoly>::EvalRotateInPlace(Ciphertext<DCRTPoly>& cipher
 }
 
 std::shared_ptr<void> CryptoContextImpl<DCRTPoly>::EvalFastRotationPrecompute(const Ciphertext<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1612,7 +1612,7 @@ std::shared_ptr<void> CryptoContextImpl<DCRTPoly>::EvalFastRotationPrecompute(co
 
 Ciphertext<DCRTPoly>
 CryptoContextImpl<DCRTPoly>::EvalFastRotation(const Ciphertext<DCRTPoly>& ct, const int32_t index, const uint32_t m, const std::shared_ptr<void>& precomp) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1636,7 +1636,7 @@ CryptoContextImpl<DCRTPoly>::EvalFastRotation(const Ciphertext<DCRTPoly>& ct, co
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalFastRotationExt(const Ciphertext<DCRTPoly>& ct, const int32_t index, const std::shared_ptr<void>& digits, bool addFirst) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1662,7 +1662,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalFastRotationExt(const Ciph
 
 std::vector<Ciphertext<DCRTPoly>>
 CryptoContextImpl<DCRTPoly>::EvalFastRotation(const Ciphertext<DCRTPoly>& ct, const std::vector<int32_t>& indices, const uint32_t m, const std::shared_ptr<void>& precomp) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     std::vector<Ciphertext<DCRTPoly>> results;
 
@@ -1702,7 +1702,7 @@ CryptoContextImpl<DCRTPoly>::EvalFastRotation(const Ciphertext<DCRTPoly>& ct, co
 
 std::vector<Ciphertext<DCRTPoly>>
 CryptoContextImpl<DCRTPoly>::EvalFastRotationExt(const Ciphertext<DCRTPoly>& ct, const std::vector<int32_t>& indices, const std::shared_ptr<void>& digits, bool addFirst) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     std::vector<Ciphertext<DCRTPoly>> results;
 
@@ -1741,7 +1741,7 @@ CryptoContextImpl<DCRTPoly>::EvalFastRotationExt(const Ciphertext<DCRTPoly>& ct,
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalChebyshevSeries(const Ciphertext<DCRTPoly>& ct, std::vector<double>& coeffs, double a, double b) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1763,7 +1763,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalChebyshevSeries(const Ciph
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalChebyshevSeriesInPlace(Ciphertext<DCRTPoly>& ct, std::vector<double>& coeffs, double a, double b) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1782,12 +1782,12 @@ void CryptoContextImpl<DCRTPoly>::EvalChebyshevSeriesInPlace(Ciphertext<DCRTPoly
 }
 
 std::vector<double> CryptoContextImpl<DCRTPoly>::GetChebyshevCoefficients(std::function<double(double)>& func, double a, double b, size_t degree) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return FIDESlib::CKKS::get_chebyshev_coefficients(func, a, b, degree);
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::Rescale(const Ciphertext<DCRTPoly>& ciphertext) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1809,7 +1809,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::Rescale(const Ciphertext<DCRTP
 }
 
 void CryptoContextImpl<DCRTPoly>::RescaleInPlace(Ciphertext<DCRTPoly>& ciphertext) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
 
@@ -1828,12 +1828,12 @@ void CryptoContextImpl<DCRTPoly>::RescaleInPlace(Ciphertext<DCRTPoly>& ciphertex
 }
 
 void CryptoContextImpl<DCRTPoly>::SetLevel(Ciphertext<DCRTPoly>& ct, size_t level) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     ct->SetLevel(level);
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalBootstrap(const Ciphertext<DCRTPoly>& ciphertext, uint32_t numIterations, uint32_t precision, bool prescaled) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
 
@@ -1859,7 +1859,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalBootstrap(const Ciphertext
 }
 
 void CryptoContextImpl<DCRTPoly>::EvalBootstrapInPlace(Ciphertext<DCRTPoly>& ciphertext, uint32_t numIterations, uint32_t precision, bool prescaled) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
 
     if (this->devices.empty()) {
@@ -1882,7 +1882,7 @@ void CryptoContextImpl<DCRTPoly>::EvalBootstrapInPlace(Ciphertext<DCRTPoly>& cip
 }
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalBootstrapStCFirst(const Ciphertext<DCRTPoly>& ciphertext, uint32_t numIterations, uint32_t precision) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto& context = std::any_cast<const lbcrypto::CryptoContext<lbcrypto::DCRTPoly>&>(this->cpu);
 
@@ -1909,7 +1909,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::EvalBootstrapStCFirst(const Ci
 constexpr int ACCUMULATE_SUM_RADIX = PARTIAL_SUM_RADIX;
 
 Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::AccumulateSum(const Ciphertext<DCRTPoly>& ct, int slots, int stride) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         auto& ctImpl = std::any_cast<const lbcrypto::Ciphertext<lbcrypto::DCRTPoly>&>(ct->cpu);
@@ -1936,7 +1936,7 @@ Ciphertext<DCRTPoly> CryptoContextImpl<DCRTPoly>::AccumulateSum(const Ciphertext
 }
 
 void CryptoContextImpl<DCRTPoly>::AccumulateSumInPlace(Ciphertext<DCRTPoly>& ct, int slots, int stride) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         EnsureMutableCpuCiphertext(ct);
@@ -1981,7 +1981,7 @@ void CryptoContextImpl<DCRTPoly>::ConvolutionTransformInPlace(Ciphertext<DCRTPol
     const std::vector<int>& indexes,
     int stride,
     int rowSize) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         OPENFHE_THROW("Not implemented for CPU path");
@@ -2013,7 +2013,7 @@ void CryptoContextImpl<DCRTPoly>::SpecialConvolutionTransformInPlace(Ciphertext<
     int stride,
     int maskRotationStride,
     int rowSize) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     if (this->devices.empty()) {
         OPENFHE_THROW("Not implemented for CPU path");
@@ -2040,7 +2040,7 @@ void CryptoContextImpl<DCRTPoly>::SpecialConvolutionTransformInPlace(Ciphertext<
 }
 
 uint32_t CryptoContextImpl<DCRTPoly>::CopyDeviceCiphertext(const CiphertextImpl<DCRTPoly>& ct) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (!ct.loaded) {
         OPENFHE_THROW("Ciphertext not loaded to any device");
     }
@@ -2054,7 +2054,7 @@ uint32_t CryptoContextImpl<DCRTPoly>::CopyDeviceCiphertext(const CiphertextImpl<
 }
 
 uint32_t CryptoContextImpl<DCRTPoly>::RegisterDevicePlaintext(std::shared_ptr<void>&& p) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (this->devices.empty()) {
         OPENFHE_THROW("No devices available to register plaintext");
     }
@@ -2066,7 +2066,7 @@ uint32_t CryptoContextImpl<DCRTPoly>::RegisterDevicePlaintext(std::shared_ptr<vo
 }
 
 uint32_t CryptoContextImpl<DCRTPoly>::RegisterDeviceCiphertext(std::shared_ptr<void>&& c) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (this->devices.empty()) {
         OPENFHE_THROW("No devices available to register ciphertext");
     }
@@ -2078,7 +2078,7 @@ uint32_t CryptoContextImpl<DCRTPoly>::RegisterDeviceCiphertext(std::shared_ptr<v
 }
 
 std::shared_ptr<void>& CryptoContextImpl<DCRTPoly>::GetDevicePlaintext(uint32_t handle) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto& it = device_plaintexts.at(handle);
 
@@ -2086,7 +2086,7 @@ std::shared_ptr<void>& CryptoContextImpl<DCRTPoly>::GetDevicePlaintext(uint32_t 
 }
 
 std::shared_ptr<void>& CryptoContextImpl<DCRTPoly>::GetDeviceCiphertext(uint32_t handle) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto& it = device_ciphertexts.at(handle);
 
@@ -2094,7 +2094,7 @@ std::shared_ptr<void>& CryptoContextImpl<DCRTPoly>::GetDeviceCiphertext(uint32_t
 }
 
 bool CryptoContextImpl<DCRTPoly>::EvictDevicePlaintext(uint32_t handle) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto result = device_plaintexts.erase(handle) > 0;
 
@@ -2102,7 +2102,7 @@ bool CryptoContextImpl<DCRTPoly>::EvictDevicePlaintext(uint32_t handle) {
 }
 
 bool CryptoContextImpl<DCRTPoly>::EvictDeviceCiphertext(uint32_t handle) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
 
     auto result = device_ciphertexts.erase(handle) > 0;
 
@@ -2110,7 +2110,7 @@ bool CryptoContextImpl<DCRTPoly>::EvictDeviceCiphertext(uint32_t handle) {
 }
 
 void CryptoContextImpl<DCRTPoly>::Synchronize() const {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     if (this->devices.empty() || !this->loaded) {
         return;
     }
@@ -2122,7 +2122,7 @@ void CryptoContextImpl<DCRTPoly>::Synchronize() const {
 }
 
 std::vector<int> CryptoContextImpl<DCRTPoly>::GetConvolutionTransformRotationIndices(int rowSize, int bStep, int stride, uint32_t gStep) {
-    FIDESlib::HipNvtxRange r("API" + std::string{ sc::current().function_name() });
+    FIDESlib::HipNvtxRange r(sc::current().function_name());
     return FIDESlib::CKKS::GetConvolutionTransformRotationIndices(rowSize, bStep, stride, gStep);
 }
 

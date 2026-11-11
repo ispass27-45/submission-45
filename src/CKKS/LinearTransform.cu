@@ -63,7 +63,7 @@ void DotProductPtInternal(std::vector<std::shared_ptr<Ciphertext>>& result,
 }
 
 void FIDESlib::CKKS::LinearTransform(Ciphertext& ctxt, int rowSize, int bStep, const std::vector<Plaintext*>& pts, int stride, int offset) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
     assert(pts.size() >= rowSize);
     for (auto i : pts) {
         assert(i != nullptr);
@@ -700,7 +700,7 @@ void FIDESlib::CKKS::LinearTransformSpecial(FIDESlib::CKKS::Ciphertext& ctxt1,
         std::cout << std::endl;
     }
 
-    HipNvtxRange r(std::string{sc::current().function_name()});
+    HipNvtxRange r(sc::current().function_name());
     assert(pts1.size() >= rowSize);
     for (auto i : pts1)
     {
@@ -899,7 +899,7 @@ void FIDESlib::CKKS::LinearTransformSpecial(FIDESlib::CKKS::Ciphertext& ctxt1,
         std::cout << std::endl;
     }
 
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
     assert(pts1.size() >= rowSize);
     for (auto i : pts1) {
         assert(i != nullptr);
@@ -1046,7 +1046,7 @@ void FIDESlib::CKKS::LinearTransformSpecialPt(FIDESlib::CKKS::Ciphertext& ctxt1,
     std::vector<Plaintext*> pts2,
     int stride,
     int stride3) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
     assert(pts1.size() >= rowSize);
     for (auto i : pts1) {
         assert(i != nullptr);

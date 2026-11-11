@@ -48,16 +48,14 @@ void Plaintext::multMetadata(const Plaintext& a, const Plaintext& b) {
 }
 
 Plaintext::Plaintext(Context& cc)
-: my_range(loc, LIFETIME), cc_((assert(cc != nullptr), HipNvtxStart(std::string{ sc::current().function_name() }.substr()), cc)), cc(*cc_),
-  c0(this->cc, -1, false, true) {
+: my_range(loc, LIFETIME), cc_((assert(cc != nullptr), HipNvtxStart(sc::current().function_name()), cc)), cc(*cc_), c0(this->cc, -1, false, true) {
     HipNvtxStop();
     c0.onSizeChanged = [] { HipNvtxLifetimeRefresh(Plaintext::loc); };
     HipNvtxLifetimeRegisterBytes(loc, this, [this] { return this->getMemoryUsage(); });
 }
 
 Plaintext::Plaintext(Context& cc, const RawPlainText& raw)
-: my_range(loc, LIFETIME), cc_((assert(cc != nullptr), HipNvtxStart(std::string{ sc::current().function_name() }.substr()), cc)), cc(*cc_),
-  c0(this->cc, -1, false, true) {
+: my_range(loc, LIFETIME), cc_((assert(cc != nullptr), HipNvtxStart(sc::current().function_name()), cc)), cc(*cc_), c0(this->cc, -1, false, true) {
     load(raw);
     HipNvtxStop();
     c0.onSizeChanged = [] { HipNvtxLifetimeRefresh(Plaintext::loc); };
@@ -83,7 +81,7 @@ uint64_t Plaintext::getMemoryUsage() const {
 }
 
 void Plaintext::load(const RawPlainText& raw) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     NoiseFactor = raw.Noise;
     NoiseLevel = raw.NoiseLevel;
@@ -96,7 +94,7 @@ void Plaintext::load(const RawPlainText& raw) {
 }
 
 void Plaintext::store(RawPlainText& raw) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     HIP_CHECK(hipDeviceSynchronize());
 
@@ -113,13 +111,13 @@ void Plaintext::store(RawPlainText& raw) {
 }
 
 void Plaintext::moddown() {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     c0.moddown(true, true);
 }
 
 void Plaintext::raiseDegreeToLevel(int targetLevel) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     const uint32_t numTowers  = static_cast<uint32_t>(c0.getLevel()) + 1;
@@ -249,7 +247,7 @@ bool Plaintext::adjustScaleAndLevel(const int scaleDegree, const int level, cons
 }
 
 bool Plaintext::adjustPlaintextToCiphertext(const Plaintext& p, const Ciphertext& c) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     if (cc.rescaleTechnique == FIXEDAUTO || cc.rescaleTechnique == FLEXIBLEAUTO || cc.rescaleTechnique == FLEXIBLEAUTOEXT) {
@@ -262,14 +260,14 @@ bool Plaintext::adjustPlaintextToCiphertext(const Plaintext& p, const Ciphertext
 
 void Plaintext::copy(const Plaintext& p) {
     assert(slots == 0 || slots == p.slots);
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     this->c0.copy(p.c0, true, p.slots * 2);
     this->copyMetadata(p);
 }
 
 void Plaintext::multScalar(double c, bool rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     auto elem = cc.ElemForEvalMult(c0.getLevel(), c);
@@ -310,7 +308,7 @@ void Plaintext::rotate_hoisted(const std::vector<int>& indexes, std::vector<Plai
 
 #if false
 void Plaintext::multPt(const Plaintext& b, bool rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
 
     if (cc.rescaleTechnique == Context::FIXEDAUTO || cc.rescaleTechnique == Context::FLEXIBLEAUTO ||
         cc.rescaleTechnique == Context::FLEXIBLEAUTOEXT) {
@@ -345,7 +343,7 @@ void Plaintext::multPt(const Plaintext& b, bool rescale) {
 }
 
 void Plaintext::addPt(const Plaintext& c) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
 
     c0.add(c.c0);
 }
@@ -353,7 +351,7 @@ void Plaintext::addPt(const Plaintext& c) {
 #endif
 
 void Plaintext::rescale() {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     assert(this->NoiseLevel >= 2);
@@ -365,7 +363,7 @@ void Plaintext::rescale() {
 }
 
 void Plaintext::automorph(const int index) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     if (index != 0) {
@@ -377,7 +375,7 @@ void Plaintext::automorph(const int index) {
 }
 
 void Plaintext::dropToLevel(const int level, bool skip_adjust) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     if (c0.getLevel() <= level)
         return;
@@ -393,7 +391,7 @@ void Plaintext::dropToLevel(const int level, bool skip_adjust) {
 }
 
 void Plaintext::multPt(const Plaintext& b1, const Plaintext& b, bool rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
 
     this->copy(b1);
     this->dropToLevel(std::min(b.c0.getLevel(), b1.c0.getLevel()), false);
@@ -404,7 +402,7 @@ void Plaintext::multPt(const Plaintext& b1, const Plaintext& b, bool rescale) {
 }
 
 void Plaintext::multPt(const Plaintext& b, bool rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
 
     constexpr bool PRINT = false;
     if (cc.rescaleTechnique == CKKS::FIXEDAUTO || cc.rescaleTechnique == CKKS::FLEXIBLEAUTO || cc.rescaleTechnique == CKKS::FLEXIBLEAUTOEXT) {
@@ -444,7 +442,7 @@ void Plaintext::multPt(const Plaintext& b, bool rescale) {
 }
 
 void Plaintext::subPt(const Plaintext& c) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
 
     assert(NoiseLevel == c.NoiseLevel);
 

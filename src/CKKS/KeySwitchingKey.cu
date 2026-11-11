@@ -14,7 +14,7 @@ using sc = std::source_location;
 
 namespace FIDESlib::CKKS {
 void KeySwitchingKey::Initialize(RawKeySwitchKey& rkk) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc);
     keyID = rkk.keyid;
 
@@ -31,7 +31,7 @@ void KeySwitchingKey::Initialize(RawKeySwitchKey& rkk) {
 }
 
 void KeySwitchingKey::InitializeSparse(RawKeySwitchKey& rkk) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc);
     keyID = rkk.keyid;
 
@@ -43,8 +43,7 @@ void KeySwitchingKey::InitializeSparse(RawKeySwitchKey& rkk) {
 }
 
 KeySwitchingKey::KeySwitchingKey(Context& cc)
-: my_range(loc, LIFETIME), keyID(""), cc((assert(cc != nullptr), HipNvtxStart(std::string{ sc::current().function_name() }.substr()), cc)),
-  a(*cc, -1, false, true), b(*cc, -1, false, true) {
+: my_range(loc, LIFETIME), keyID(""), cc((assert(cc != nullptr), HipNvtxStart(sc::current().function_name()), cc)), a(*cc, -1, false, true), b(*cc, -1, false, true) {
     HipNvtxStop();
     a.onSizeChanged = [] { HipNvtxLifetimeRefresh(KeySwitchingKey::loc); };
     b.onSizeChanged = [] { HipNvtxLifetimeRefresh(KeySwitchingKey::loc); };

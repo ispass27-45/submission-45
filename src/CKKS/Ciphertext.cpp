@@ -108,7 +108,7 @@ Ciphertext::Ciphertext(Ciphertext&& ct_moved) noexcept
 }
 
 Ciphertext::Ciphertext(const Context& cc)
-: my_range(loc, LIFETIME), cc_((assert(cc != nullptr), HipNvtxStart(std::string{ sc::current().function_name() }.substr()), cc)), cc(*cc_),
+: my_range(loc, LIFETIME), cc_((assert(cc != nullptr), HipNvtxStart(sc::current().function_name()), cc)), cc(*cc_),
   c0(cc->getAuxilarPoly()), c1(cc->getAuxilarPoly()) {
     c0.dropToLevel(-1);
     c1.dropToLevel(-1);
@@ -224,7 +224,7 @@ int Ciphertext::normalyzeIndex(int index) const {
 }
 
 void Ciphertext::add(const Ciphertext& b) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     assert(keyID == b.keyID);
@@ -266,7 +266,7 @@ void Ciphertext::add(const Ciphertext& b) {
 }
 
 void Ciphertext::addMutable(Ciphertext& b) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     assert(keyID == b.keyID);
@@ -301,7 +301,7 @@ void Ciphertext::addMutable(Ciphertext& b) {
 }
 
 void Ciphertext::sub(const Ciphertext& b) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     assert(keyID == b.keyID);
     if (cc.rescaleTechnique == FIXEDAUTO || cc.rescaleTechnique == FLEXIBLEAUTO || cc.rescaleTechnique == FLEXIBLEAUTOEXT) {
@@ -337,7 +337,7 @@ void Ciphertext::sub(const Ciphertext& b) {
 }
 
 void Ciphertext::subMutable(Ciphertext& b) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     assert(keyID == b.keyID);
     if (cc.rescaleTechnique == FIXEDAUTO || cc.rescaleTechnique == FLEXIBLEAUTO || cc.rescaleTechnique == FLEXIBLEAUTOEXT) {
@@ -366,7 +366,7 @@ void Ciphertext::subMutable(Ciphertext& b) {
 }
 
 void Ciphertext::addPt(const Plaintext& b) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     if (cc.rescaleTechnique == FLEXIBLEAUTO || cc.rescaleTechnique == FLEXIBLEAUTOEXT || cc.rescaleTechnique == FIXEDAUTO) {
 
@@ -398,7 +398,7 @@ void Ciphertext::addPt(const Plaintext& b) {
 }
 
 void Ciphertext::addPtMutable(Plaintext& b) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     if (cc.rescaleTechnique == FLEXIBLEAUTO || cc.rescaleTechnique == FLEXIBLEAUTOEXT || cc.rescaleTechnique == FIXEDAUTO) {
 
@@ -425,7 +425,7 @@ void Ciphertext::addPtMutable(Plaintext& b) {
 }
 
 void Ciphertext::subPt(const Plaintext& b) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     if (cc.rescaleTechnique == FLEXIBLEAUTO || cc.rescaleTechnique == FLEXIBLEAUTOEXT || cc.rescaleTechnique == FIXEDAUTO) {
 
@@ -458,7 +458,7 @@ void Ciphertext::subPt(const Plaintext& b) {
 }
 
 void Ciphertext::subPtMutable(Plaintext& b) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     if (cc.rescaleTechnique == FLEXIBLEAUTO || cc.rescaleTechnique == FLEXIBLEAUTOEXT || cc.rescaleTechnique == FIXEDAUTO) {
 
@@ -486,7 +486,7 @@ void Ciphertext::subPtMutable(Plaintext& b) {
 }
 
 void Ciphertext::load(const RawCipherText& rawct) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     keyID = rawct.keyid;
     c0.load(rawct.sub_0, rawct.moduli);
@@ -498,7 +498,7 @@ void Ciphertext::load(const RawCipherText& rawct) {
 }
 
 void Ciphertext::store(RawCipherText& rawct) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
 
     CKKS::SetCurrentContext(cc_);
     HIP_CHECK(hipDeviceSynchronize());
@@ -520,7 +520,7 @@ void Ciphertext::store(RawCipherText& rawct) {
 }
 
 void Ciphertext::modDown(bool free) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     c0.moddown(true, false, 0);
     c1.moddown(true, false, 1);
@@ -531,14 +531,14 @@ void Ciphertext::modDown(bool free) {
 }
 
 void Ciphertext::modUp() {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     c1.modup();
 }
 
 void Ciphertext::multPt(const Plaintext& b, bool rescale, bool ignore_scale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     constexpr bool PRINT = false;
@@ -603,7 +603,7 @@ void Ciphertext::multPt(const Plaintext& b, bool rescale, bool ignore_scale) {
 }
 
 void Ciphertext::multPtMutable(Plaintext& b, bool rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     constexpr bool PRINT = false;
@@ -660,7 +660,7 @@ void Ciphertext::multPtMutable(Plaintext& b, bool rescale) {
 }
 
 void Ciphertext::rescaleInternal() {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     if (cc.rescaleTechnique != FIXEDMANUAL) {
@@ -697,7 +697,7 @@ RNSPoly& MGPUkeySwitchCore(RNSPoly& in, const KeySwitchingKey& kskEval, const bo
 }
 
 void Ciphertext::mult(const Ciphertext& b, bool rescale, const bool moddown) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     assert(keyID == b.keyID);
 
@@ -771,7 +771,7 @@ void Ciphertext::mult(const Ciphertext& b, bool rescale, const bool moddown) {
 }
 
 void Ciphertext::multMutable(Ciphertext& b, bool rescale, const bool moddown) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     assert(keyID == b.keyID);
 
@@ -803,7 +803,7 @@ void Ciphertext::multMutable(Ciphertext& b, bool rescale, const bool moddown) {
 }
 
 void Ciphertext::square(bool rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     if (cc.rescaleTechnique == FLEXIBLEAUTO || cc.rescaleTechnique == FLEXIBLEAUTOEXT || cc.rescaleTechnique == FIXEDAUTO) {
 
@@ -825,7 +825,7 @@ void Ciphertext::square(bool rescale) {
 }
 
 void Ciphertext::multScalarNoPrecheck(const double c, bool rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::MULTSCALAR]++;
 
@@ -841,7 +841,7 @@ void Ciphertext::multScalarNoPrecheck(const double c, bool rescale) {
 }
 
 void Ciphertext::multScalar(const double c, bool rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     if (cc.rescaleTechnique == FLEXIBLEAUTO || cc.rescaleTechnique == FLEXIBLEAUTOEXT || cc.rescaleTechnique == FIXEDAUTO) {
 
@@ -857,7 +857,7 @@ void Ciphertext::multScalar(const double c, bool rescale) {
 }
 
 void Ciphertext::addScalar(const double c) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::ADDSCALAR]++;
 
@@ -875,7 +875,7 @@ void Ciphertext::addScalar(const double c) {
 }
 
 void Ciphertext::automorph(const int index, const int br) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     auto& aux0 = cc.getModdownAux(0);
     auto& aux1 = cc.getModdownAux(1);
@@ -886,7 +886,7 @@ void Ciphertext::automorph(const int index, const int br) {
 }
 
 void Ciphertext::extend(bool init) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     c0.generateSpecialLimbs(init && !c0.isModUp(), false);
     c1.generateSpecialLimbs(init && !c1.isModUp(), false);
@@ -900,7 +900,7 @@ void Ciphertext::extend(bool init) {
 }
 
 void Ciphertext::rotate(const int index__, const bool moddown) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::ROTATE]++;
     int index = normalyzeIndex(index__);
@@ -948,7 +948,7 @@ void Ciphertext::rotate(const Ciphertext& c, const int index) {
 }
 
 void Ciphertext::conjugate(const Ciphertext& c) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::CONJUGATE]++;
 
@@ -994,7 +994,7 @@ void Ciphertext::rotate_hoisted(const std::vector<int>& indexes_, std::vector<Ci
         indexes.push_back(normalyzeIndex(i));
     }
 
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::HOISTEDROTATE]++;
     op_count[OPS::HOISTEDROTATEOUTS] += indexes.size();
@@ -1199,7 +1199,7 @@ void Ciphertext::square(const Ciphertext& src, bool rescale) {
 }
 
 void Ciphertext::dropToLevel(const int level, bool skip_adjust) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     if (c0.getLevel() > level) {
@@ -1227,7 +1227,7 @@ void Ciphertext::multScalar(const Ciphertext& b, const double c, bool rescale) {
 }
 
 void Ciphertext::multScalar(const std::complex<double> c, bool rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::MULTSCALAR]++;
 
@@ -1249,7 +1249,7 @@ void Ciphertext::multScalar(const std::complex<double> c, bool rescale) {
 }
 
 void Ciphertext::multScalar(const std::complex<double> c, int target_level) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::MULTSCALAR]++;
 
@@ -1285,7 +1285,7 @@ void Ciphertext::multScalar(const Ciphertext& b, const std::complex<double> c, i
 }
 
 void Ciphertext::evalLinearWSumMutable(uint32_t n, const std::vector<Ciphertext*>& ctxs, std::vector<double> weights) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::WSUM]++;
     op_count[OPS::WSUMINPUTS] += n;
@@ -1345,7 +1345,7 @@ void Ciphertext::evalLinearWSumMutable(uint32_t n, const std::vector<Ciphertext*
 
 template <typename T>
 void Ciphertext::evalPartialLinearWSumWithBias(const std::vector<Ciphertext*>& ctxs, std::vector<T> weights, T bias, int limit, int target_level, int rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::WSUM]++;
 
@@ -1496,7 +1496,7 @@ struct Objective {
 };
 
 void evalMultiplePartialLinearWSumWithBiasInternal(const std::vector<Ciphertext*>& ctxs, const std::vector<Objective>& out_ctxt) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     Context cc_ = ctxs[0]->cc_;
     CKKS::SetCurrentContext(cc_);
 
@@ -1581,7 +1581,7 @@ void evalMultiplePartialLinearWSumWithBiasInternal(const std::vector<Ciphertext*
 
 std::vector<Ciphertext>
 Ciphertext::evalMultiplePartialLinearWSumWithBias(const std::vector<Ciphertext*>& ctxs, std::vector<std::vector<double>> weights, std::vector<int> target_level, int rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     Context cc_ = ctxs[0]->cc_;
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::WSUM]++;
@@ -1640,7 +1640,7 @@ struct ObjectiveComplex {
 
 void evalMultiplePartialLinearWSumComplexWithBiasInternal(const std::vector<Ciphertext*>& ctxs,
                                                           const std::vector<ObjectiveComplex>& out_ctxt) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     Context cc_ = ctxs[0]->cc_;
     CKKS::SetCurrentContext(cc_);
 
@@ -1735,7 +1735,7 @@ std::vector<Ciphertext>
 Ciphertext::evalMultiplePartialLinearWSumWithBias(const std::vector<Ciphertext*>& ctxs,
                                                   std::vector<std::vector<std::complex<double>>> weights,
                                                   std::vector<int> target_level, int rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     Context cc_ = ctxs[0]->cc_;
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::WSUM]++;
@@ -1793,7 +1793,7 @@ Ciphertext::evalMultiplePartialLinearWSumWithBias(const std::vector<Ciphertext*>
 }
 
 void Ciphertext::addMultScalar(const Ciphertext& b, double d) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::MULTSCALAR]++;
     op_count[OPS::COPY]++;
@@ -1821,7 +1821,7 @@ void Ciphertext::addScalar(const Ciphertext& b, double c) {
 }
 
 void Ciphertext::addScalar(const std::complex<double> c) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::ADDSCALAR]++;
 
@@ -1917,7 +1917,7 @@ void Ciphertext::growToLevel(int level) {
 }
 
 void Ciphertext::copy(const Ciphertext& ciphertext) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     if (this == &ciphertext) {
         return;
@@ -1940,7 +1940,7 @@ void Ciphertext::multPtMutable(const Ciphertext& c, Plaintext& b, bool rescale) 
 }
 
 void Ciphertext::addMultPt(const Ciphertext& c, const Plaintext& b, bool rescale) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     op_count[OPS::ADDMULTPT]++;
 
@@ -1957,21 +1957,21 @@ void Ciphertext::addMultPt(const Ciphertext& c, const Plaintext& b, bool rescale
 }
 
 void Ciphertext::addPt(const Ciphertext& ciphertext, const Plaintext& plaintext) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     this->copy(ciphertext);
     this->addPt(plaintext);
 }
 
 void Ciphertext::addPtMutable(const Ciphertext& ciphertext, Plaintext& plaintext) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     this->copy(ciphertext);
     this->addPtMutable(plaintext);
 }
 
 void Ciphertext::reinterpretContext(const Ciphertext& ciphertext) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     assert(cc_.get() != ciphertext.cc_.get());
     assert(!ciphertext.c0.isModUp());
     assert(!ciphertext.c1.isModUp());
@@ -2020,7 +2020,7 @@ void Ciphertext::reinterpretContext(const Ciphertext& ciphertext) {
 }
 
 void Ciphertext::keySwitch(const KeySwitchingKey& ksk) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     assert(ksk.keyID == this->keyID);
 
@@ -2034,7 +2034,7 @@ void Ciphertext::keySwitch(const KeySwitchingKey& ksk) {
 }
 
 void Ciphertext::keySwitchSparse(const KeySwitchingKey& ksk) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     assert(ksk.keyID == this->keyID);
     assert(getLevel() == 0);
@@ -2063,7 +2063,7 @@ void Ciphertext::keySwitchSparse(const KeySwitchingKey& ksk) {
 }
 
 void Ciphertext::sub(const Ciphertext& ciphertext, const Ciphertext& ciphertext1) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     assert(ciphertext.getLevel() <= ciphertext1.getLevel());
     this->copy(ciphertext);
@@ -2071,7 +2071,7 @@ void Ciphertext::sub(const Ciphertext& ciphertext, const Ciphertext& ciphertext1
 }
 
 void Ciphertext::subMutable(const Ciphertext& ciphertext, Ciphertext& ciphertext1) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     assert(ciphertext.getLevel() <= ciphertext1.getLevel());
     this->copy(ciphertext);
@@ -2079,7 +2079,7 @@ void Ciphertext::subMutable(const Ciphertext& ciphertext, Ciphertext& ciphertext
 }
 
 void Ciphertext::raiseDegreeToLevel(int targetLevel) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     const uint32_t numTowers  = static_cast<uint32_t>(getLevel()) + 1;
@@ -2218,7 +2218,7 @@ bool Ciphertext::adjustScaleAndLevel(const int scaleDegree, const int level, con
 }
 
 bool Ciphertext::adjustForAddOrSub(const Ciphertext& b) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     if (cc.rescaleTechnique == FIXEDMANUAL) {
@@ -2245,7 +2245,7 @@ bool Ciphertext::adjustForAddOrSub(const Ciphertext& b) {
 }
 
 bool Ciphertext::adjustForMult(const Ciphertext& ciphertext) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     if (adjustForAddOrSub(ciphertext)) {
@@ -2309,7 +2309,7 @@ void Ciphertext::dotProductPt(Ciphertext* ciphertexts, Plaintext** plaintexts, c
 }
 
 void Ciphertext::dotProductPt(Ciphertext** ciphertexts, Plaintext** plaintexts, const int n, const bool ext) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
     std::vector<const RNSPoly*> c0s(n, nullptr), c1s(n, nullptr), pts(n, nullptr);
 
@@ -2338,7 +2338,7 @@ void Ciphertext::dotProductPt(Ciphertext** ciphertexts, Plaintext** plaintexts, 
 }
 
 void Ciphertext::dotProduct(const std::vector<Ciphertext*>& a, const std::vector<Ciphertext*>& b, const bool ext) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     assert(a.size() == b.size());
@@ -2393,7 +2393,7 @@ void Ciphertext::dotProduct(const std::vector<Ciphertext*>& a, const std::vector
 }
 
 void Ciphertext::multMonomial(  int power) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
     if (!cc.precom.monomialCache.contains(power) || cc.precom.monomialCache.find(power)->second.getLevel() != this->getLevel()) {

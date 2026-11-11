@@ -24,7 +24,7 @@ void FIDESlib::CKKS::BootstrapCPUraise(Ciphertext& ctxt,
     std::shared_ptr<lbcrypto::CryptoContextImpl<lbcrypto::DCRTPolyImpl<bigintdyn::mubintvec<bigintdyn::ubint<expdtype>>>>>& CPUcc,
     lbcrypto::KeyPair<lbcrypto::DCRTPoly> keys,
     const bool prescaled) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
 
     FIDESlib::CKKS::Context& cc_ = ctxt.cc_;
     ContextData& cc = ctxt.cc;
@@ -154,7 +154,7 @@ void FIDESlib::CKKS::BootstrapCPUraise(Ciphertext& ctxt,
 
 namespace FIDESlib::CKKS {
 static void BootstrapSingle(Ciphertext& ctxt, const int slots, const bool prescaled) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
 
     constexpr bool SPARSE_PLAINTEXT_BOOT = true;
     assert(slots >= ctxt.slots);
@@ -408,7 +408,7 @@ static void DepleteForStCFirst(Ciphertext& ctxt, const int slots) {
 }
 
 static void BootstrapStCSingle(Ciphertext& ctxt, const int slots, const bool prescaled) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
 
     assert(slots >= ctxt.slots);
     const int old_slots = ctxt.slots;
@@ -495,7 +495,7 @@ void FIDESlib::CKKS::Bootstrap(Ciphertext& ctxt,
     const bool prescaled,
     const uint32_t numIterations,
     const uint32_t precision) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
 
     const auto& pre = ctxt.cc.GetBootPrecomputation(slots);
     if (pre.isFBT || pre.isFEFunc) {
@@ -527,7 +527,7 @@ void FIDESlib::CKKS::BootstrapStCFirst(Ciphertext& ctxt,
     const bool prescaled,
     const uint32_t numIterations,
     const uint32_t precision) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
 
     const auto& pre = ctxt.cc.GetBootPrecomputation(slots);
     if (pre.isFBT || pre.isFEFunc) {
@@ -596,7 +596,7 @@ double FIDESlib::CKKS::GetPreScaleFactor(Context& cc_, int slots) {
 }
 
 void FIDESlib::CKKS::ModRaise(Ciphertext& ctxt, const int slots, const uint32_t correction, const bool prescaled, const bool sparse_encaps) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     ContextData& cc = ctxt.cc;
 
     if (!prescaled) {

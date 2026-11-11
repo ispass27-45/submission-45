@@ -15,15 +15,25 @@
 
 #include <hip/hip_runtime.h>
 
+#include <dirent.h>
+#include <fstream>
+#include <mutex>
+#include <omp.h>
+#include <sched.h>
+#include <set>
+#include <sstream>
+#include <sys/syscall.h>
+#include <vector>
+
 namespace FIDESlib {
 
 extern std::vector<hipDeviceProp_t> GPUprop;
 
-void HipNvtxStart(const std::string msg, NVTX_CATEGORIES cat, int val) {
-    roctxRangePush(msg.c_str());
+void HipNvtxStart(const char* msg, NVTX_CATEGORIES cat, int val) {
+    roctxRangePush(msg);
 }
 
-void HipNvtxStop(const std::string msg, NVTX_CATEGORIES cat) {
+void HipNvtxStop(const char* msg, NVTX_CATEGORIES cat) {
     roctxRangePop();
 }
 
@@ -45,6 +55,178 @@ int getNumDevices() {
     HIP_CHECK(hipGetDeviceCount(&d));
     return d;
 };
+
+static bool readCpuList(const std::string& file, cpu_set_t& cpus) {
+    std::string list, range;
+    std::getline(std::ifstream(file), list);
+    CPU_ZERO(&cpus);
+    for (std::stringstream ss(list); std::getline(ss, range, ',');) {
+        int a, b;
+        const int n = sscanf(range.c_str(), "%d-%d", &a, &b);
+        for (int i = a; n >= 1 && i <= (n == 2 ? b : a); ++i)
+            CPU_SET(i, &cpus);
+    }
+    return CPU_COUNT(&cpus) > 0;
+}
+
+static bool pciCpus(std::string bus, cpu_set_t& cpus) {
+    for (char& c : bus)
+        c = tolower(c);
+    int node = -1;
+    std::ifstream("/sys/bus/pci/devices/" + bus + "/numa_node") >> node;
+    if (node < 0)
+        return false;
+    return readCpuList("/sys/devices/system/node/node" + std::to_string(node) + "/cpulist", cpus);
+}
+
+static bool deviceCpus(int dev, cpu_set_t& cpus) {
+    char bus[64];
+    return hipDeviceGetPCIBusId(bus, sizeof bus, dev) == hipSuccess && pciCpus(bus, cpus);
+}
+
+static cpu_set_t deviceIrqCpus(int dev) {
+    cpu_set_t out;
+    CPU_ZERO(&out);
+    char bus[64];
+    if (hipDeviceGetPCIBusId(bus, sizeof bus, dev) != hipSuccess)
+        return out;
+    std::string b(bus);
+    for (char& c : b)
+        c = tolower(c);
+    if (DIR* d = opendir(("/sys/bus/pci/devices/" + b + "/msi_irqs").c_str())) {
+        while (dirent* e = readdir(d)) {
+            cpu_set_t irq, smt;
+            if (e->d_name[0] == '.' || !readCpuList(std::string("/proc/irq/") + e->d_name + "/effective_affinity_list", irq) || CPU_COUNT(&irq) != 1)
+                continue;
+            for (int i = 0; i < CPU_SETSIZE; ++i)
+                if (CPU_ISSET(i, &irq)) {
+                    if (readCpuList("/sys/devices/system/cpu/cpu" + std::to_string(i) + "/topology/thread_siblings_list", smt))
+                        CPU_OR(&out, &out, &smt);
+                    else
+                        CPU_SET(i, &out);
+                }
+        }
+        closedir(d);
+    }
+    return out;
+}
+
+static bool firstDeviceBus(std::string& bus) {
+    std::vector<std::string> gpus;
+    for (int n = 0;; ++n) {
+        const std::string p = "/sys/class/kfd/kfd/topology/nodes/" + std::to_string(n);
+        long id = 0, loc = -1, domain = 0, v;
+        if (!(std::ifstream(p + "/gpu_id") >> id))
+            break;
+        std::ifstream props(p + "/properties");
+        for (std::string k; props >> k >> v;) {
+            if (k == "location_id")
+                loc = v;
+            else if (k == "domain")
+                domain = v;
+        }
+        if (id == 0 || loc < 0)
+            continue;
+        char b[32];
+        snprintf(b, sizeof b, "%04lx:%02lx:%02lx.%lx", domain, loc >> 8, (loc >> 3) & 0x1f, loc & 7);
+        gpus.push_back(b);
+    }
+    const char* hip = getenv("HIP_VISIBLE_DEVICES");
+    const char* rocr = getenv("ROCR_VISIBLE_DEVICES");
+    for (const char* list : { rocr, hip ? hip : getenv("HIP_VISIBLE_DEVICES") }) {
+        if (!list || !*list)
+            continue;
+        std::vector<std::string> visible;
+        std::string item;
+        for (std::stringstream ss(list); std::getline(ss, item, ',');) {
+            char* end;
+            const long i = strtol(item.c_str(), &end, 10);
+            if (*end || i < 0 || i >= (long)gpus.size())
+                return false;
+            visible.push_back(gpus[i]);
+        }
+        gpus = visible;
+    }
+    if (gpus.empty())
+        return false;
+    bus = gpus[0];
+    return true;
+}
+
+static bool bindingAllowed() {
+    static const bool allowed = [] {
+        const char* env = getenv("FIDESLIB_NUMA");
+        cpu_set_t m;
+        return !(env && std::string(env) == "off") && sched_getaffinity(0, sizeof m, &m) == 0 && CPU_COUNT(&m) == sysconf(_SC_NPROCESSORS_ONLN);
+    }();
+    return allowed;
+}
+
+__attribute__((constructor)) static void bindHostAtLoad() {
+    std::string bus;
+    cpu_set_t cpus;
+    if (bindingAllowed() && firstDeviceBus(bus) && pciCpus(bus, cpus))
+        sched_setaffinity(0, sizeof cpus, &cpus);
+}
+
+__attribute__((constructor)) static void shortOpenMPSpinAtLoad() {
+    if (!getenv("KMP_BLOCKTIME") && !getenv("OMP_WAIT_POLICY"))
+        setenv("KMP_BLOCKTIME", "1", 0);
+}
+
+static cpu_set_t sharedCacheCpus(const cpu_set_t& node) {
+    int first = 0;
+    while (first < CPU_SETSIZE && !CPU_ISSET(first, &node))
+        ++first;
+    cpu_set_t l3;
+    for (int i = 0;; ++i) {
+        const std::string dir = "/sys/devices/system/cpu/cpu" + std::to_string(first) + "/cache/index" + std::to_string(i);
+        int level = 0;
+        if (!(std::ifstream(dir + "/level") >> level))
+            break;
+        if (level == 3 && readCpuList(dir + "/shared_cpu_list", l3)) {
+            CPU_AND(&l3, &l3, &node);
+            if (CPU_COUNT(&l3) > 0)
+                return l3;
+        }
+    }
+    return node;
+}
+
+void bindHostToDevices(const std::vector<int>& devs) {
+    if (devs.empty() || !bindingAllowed())
+        return;
+
+    std::vector<cpu_set_t> cpus(devs.size());
+    for (size_t k = 0; k < devs.size(); ++k) {
+        if (!deviceCpus(devs[k], cpus[k]))
+            return;
+
+        cpu_set_t rest = cpus[k], irq = deviceIrqCpus(devs[k]);
+        for (int i = 0; i < CPU_SETSIZE; ++i)
+            if (CPU_ISSET(i, &irq))
+                CPU_CLR(i, &rest);
+        cpus[k] = sharedCacheCpus(CPU_COUNT(&rest) > 0 ? rest : cpus[k]);
+    }
+
+    std::set<long> workers;
+    std::mutex m;
+#pragma omp parallel
+    if (omp_get_thread_num() != 0) {
+        std::lock_guard l(m);
+        workers.insert(syscall(SYS_gettid));
+    }
+    if (DIR* d = opendir("/proc/self/task")) {
+        while (dirent* e = readdir(d)) {
+            const long tid = atol(e->d_name);
+            if (tid > 0 && !workers.contains(tid))
+                sched_setaffinity(tid, sizeof cpus[0], &cpus[0]);
+        }
+        closedir(d);
+    }
+#pragma omp parallel num_threads(devs.size())
+    sched_setaffinity(0, sizeof cpu_set_t{}, &cpus[omp_get_thread_num()]);
+}
 
 namespace {
 

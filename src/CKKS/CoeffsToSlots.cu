@@ -20,7 +20,7 @@ using namespace FIDESlib::CKKS;
 constexpr bool BATCHED = false;
 
 void FIDESlib::CKKS::EvalLinearTransform(Ciphertext& ctxt, int slots, bool decode) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
 
     ContextData& cc = ctxt.cc;
 
@@ -43,7 +43,7 @@ void FIDESlib::CKKS::EvalLinearTransform(Ciphertext& ctxt, int slots, bool decod
 }
 
 void FIDESlib::CKKS::EvalCoeffsToSlots(Ciphertext& ctxt, int slots, bool decode) {
-    HipNvtxRange r(std::string{ sc::current().function_name() });
+    HipNvtxRange r(sc::current().function_name());
     constexpr bool PRINT = false;
 
     ContextData& cc = ctxt.cc;

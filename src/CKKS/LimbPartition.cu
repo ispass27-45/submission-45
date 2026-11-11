@@ -113,7 +113,7 @@ LimbPartition::LimbPartition(ContextData& cc, const uint64_t& uid, int* level, c
 }
 
 LimbPartition::~LimbPartition() {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     HIP_CHECK(hipSetDevice(device));
 
     limbptr.free(s);
@@ -187,7 +187,7 @@ void LimbPartition::generate(std::vector<LimbRecord>& records,
     size_t offset_aux,
     bool noptr,
     int num_elems) {
-    HipNvtxRange r(std::string{ sc::current().function_name() }.substr());
+    HipNvtxRange r(sc::current().function_name());
     constexpr bool USE_PARTITION_STREAM = true;
     assert(pos < (int)records.size());
     HIP_CHECK(hipSetDevice(device));
