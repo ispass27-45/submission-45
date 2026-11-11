@@ -5,8 +5,15 @@
 #include "CKKS/Ciphertext.cuh"
 #include "CKKS/CoeffsToSlots.cuh"
 #include "CKKS/Context.cuh"
+#include "CKKS/ElemenwiseBatchKernels.cuh"
+#include "CKKS/LimbPartition.cuh"
+#include "CKKS/OpGraphs.cuh"
+#include "Graphs.cuh"
+#include <cstring>
+#include <map>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #if defined(__clang__)
 #include <experimental/source_location>
 using sc = std::experimental::source_location;
@@ -22,7 +29,7 @@ constexpr bool PRINT = false;
 namespace {
 
 void waitBootstrapInput(Ciphertext& ct) {
-    if (ct.c0.GPU.size() != 1)
+    if (ct.c0.GPU.size() != 1 || GRAPH_CAPTURE)
         return;
     static hipEvent_t ready[FIDESlib::MAXD][2] = {};
     for (int c = 0; c < 2; ++c)
@@ -173,7 +180,11 @@ void FIDESlib::CKKS::BootstrapCPUraise(Ciphertext& ctxt,
 }
 
 namespace FIDESlib::CKKS {
-static void BootstrapSingle(Ciphertext& ctxt, const int slots, const bool prescaled) {
+void bootstrapEager(Ciphertext& ctxt, int slots, bool prescaled);
+static void BootstrapSingle(Ciphertext& ctxt, int slots, bool prescaled);
+static void BootstrapStCSingle(Ciphertext& ctxt, int slots, bool prescaled);
+
+void bootstrapEager(Ciphertext& ctxt, const int slots, const bool prescaled) {
     HipNvtxRange r(sc::current().function_name());
 
     constexpr bool SPARSE_PLAINTEXT_BOOT = true;
@@ -427,7 +438,7 @@ static void DepleteForStCFirst(Ciphertext& ctxt, const int slots) {
     }
 }
 
-static void BootstrapStCSingle(Ciphertext& ctxt, const int slots, const bool prescaled) {
+static void bootstrapStCEager(Ciphertext& ctxt, const int slots, const bool prescaled) {
     HipNvtxRange r(sc::current().function_name());
 
     assert(slots >= ctxt.slots);
@@ -939,4 +950,98 @@ void FIDESlib::CKKS::ModRaise(Ciphertext& ctxt, const int slots, const uint32_t 
     }
 
     ctxt.slots = cc.N / 2;
+}
+
+namespace FIDESlib::CKKS {
+namespace {
+
+struct BootGraph {
+    graphs::Entry e;
+    void** bound[2] = {};
+    int inLevel = 0, outLevel = 0, noiseLevel = 0, slots = 0;
+    double noiseFactor = 0;
+
+    ~BootGraph() {
+        if (bound[0])
+            (void)hipFree(bound[0]);
+    }
+};
+
+using Eager = void (*)(Ciphertext&, int, bool);
+std::map<std::tuple<const ContextData*, KeyHash, int, int, uint64_t, int, int, bool, Eager>, BootGraph*> bootGraphs;
+
+void copyLimbs(void** src, void** dst, int limbs, ContextData& cc, Stream& s) {
+    copy_<<<dim3{ (uint32_t)cc.N / 128, (uint32_t)limbs }, 128, 0, s.ptr()>>>(src, dst);
+}
+
+BootGraph* buildBootstrap(Ciphertext& ctxt, const int slots, const bool prescaled, Eager eager) {
+    ContextData& cc = ctxt.cc;
+    const int inLevel = ctxt.c0.getLevel();
+    auto* g = new BootGraph;
+    g->inLevel = inLevel;
+    HIP_CHECK(hipMalloc(&g->bound[0], 2 * MAXP * sizeof(void*)));
+    g->bound[1] = g->bound[0] + MAXP;
+    KeySwitchInline inl;
+    Ciphertext* px = nullptr;
+    graphs::build(g->e, [&] {
+
+        px = new Ciphertext(ctxt.cc_);
+        px->c0.grow(inLevel);
+        px->c1.grow(inLevel);
+        px->copyMetadata(ctxt);
+        copyLimbs(g->bound[0], px->c0.GPU[0].limbptr.data, inLevel + 1, cc, px->c0.GPU[0].s);
+        copyLimbs(g->bound[1], px->c1.GPU[0].limbptr.data, inLevel + 1, cc, px->c1.GPU[0].s);
+        eager(*px, slots, prescaled);
+        g->outLevel = px->c0.getLevel();
+        copyLimbs(px->c0.GPU[0].limbptr.data, g->bound[0], g->outLevel + 1, cc, px->c0.GPU[0].s);
+        copyLimbs(px->c1.GPU[0].limbptr.data, g->bound[1], g->outLevel + 1, cc, px->c1.GPU[0].s);
+    });
+    g->noiseLevel = px->NoiseLevel;
+    g->noiseFactor = px->NoiseFactor;
+    g->slots = px->slots;
+    px->cc_.reset();
+    return g;
+}
+}
+
+static void bootstrapGraph(Ciphertext& ctxt, const int slots, const bool prescaled, Eager eager) {
+    if (!GRAPH_CAPTURE || graphs::building() || ctxt.cc.GPUid.size() != 1) {
+        eager(ctxt, slots, prescaled);
+        return;
+    }
+    uint64_t noise;
+    std::memcpy(&noise, &ctxt.NoiseFactor, sizeof noise);
+    BootGraph*& g = bootGraphs[{ &ctxt.cc, ctxt.keyID, ctxt.c0.getLevel(), ctxt.NoiseLevel, noise, ctxt.slots, slots, prescaled, eager }];
+    if (!g)
+        g = buildBootstrap(ctxt, slots, prescaled, eager);
+    const int limbs = std::max(g->inLevel, g->outLevel) + 1;
+    ctxt.c0.grow(g->outLevel);
+    ctxt.c1.grow(g->outLevel);
+    graphs::launch(g->e, { ctxt.c0.GPU[0].s.handle(), ctxt.c1.GPU[0].s.handle() }, [&](hipStream_t s) {
+        for (int i = 0; i < 2; ++i)
+            HIP_CHECK(hipMemcpyAsync(g->bound[i], (i ? ctxt.c1 : ctxt.c0).GPU[0].limbptr.data, limbs * sizeof(void*), hipMemcpyDeviceToDevice, s));
+    });
+    ctxt.c0.dropToLevel(g->outLevel);
+    ctxt.c1.dropToLevel(g->outLevel);
+    ctxt.NoiseLevel = g->noiseLevel;
+    ctxt.NoiseFactor = g->noiseFactor;
+    ctxt.slots = g->slots;
+}
+
+static void BootstrapSingle(Ciphertext& ctxt, const int slots, const bool prescaled) {
+    bootstrapGraph(ctxt, slots, prescaled, &bootstrapEager);
+}
+
+static void BootstrapStCSingle(Ciphertext& ctxt, const int slots, const bool prescaled) {
+    bootstrapGraph(ctxt, slots, prescaled, &bootstrapStCEager);
+}
+
+void dropBootstrapGraphs(const ContextData* cc) {
+    for (auto it = bootGraphs.begin(); it != bootGraphs.end();)
+        if (!cc || std::get<0>(it->first) == cc) {
+            delete it->second;
+            it = bootGraphs.erase(it);
+        } else
+            ++it;
+}
 }

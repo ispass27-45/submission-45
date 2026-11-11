@@ -162,6 +162,8 @@ void RNSPoly::generateSpecialLimbs(const bool zero_out, const bool for_communica
             for (size_t g = 0; g < GPU.size(); ++g) {
 
                 HIP_CHECK(hipSetDevice(cc.GPUid[g]));
+                if (graphs::isTable(GPU[g].SPECIALlimbptr.data))
+                    GPU[g].SPECIALlimbptr.data = static_cast<void**>(graphs::constant(GPU[g].SPECIALlimbptr.size * sizeof(void*)));
                 HIP_CHECK(hipMemcpyAsync(GPU[g].SPECIALlimbptr.data, cpu_ptr.data(), GPU[g].SPECIALmeta.size() * sizeof(void*), hipMemcpyHostToDevice, GPU[g].s.ptr()));
             }
         }
@@ -200,6 +202,8 @@ void RNSPoly::generateDecompAndDigit(bool iskey) {
                 for (size_t g = 0; g < GPU.size(); ++g) {
 
                     HIP_CHECK(hipSetDevice(cc.GPUid[g]));
+                    if (graphs::isTable(GPU[g].DECOMPlimbptr[i].data))
+                        GPU[g].DECOMPlimbptr[i].data = static_cast<void**>(graphs::constant(GPU[g].DECOMPlimbptr[i].size * sizeof(void*)));
                     HIP_CHECK(hipMemcpyAsync(
                         GPU[g].DECOMPlimbptr[i].data, cpu_ptr.data(), GPU[g].DECOMPmeta.at(i).size() * sizeof(void*), hipMemcpyHostToDevice, GPU[g].s.ptr()));
 
@@ -590,8 +594,10 @@ template <ALGO algo> void RNSPoly::moddown(bool ntt, bool free, int aux_num) {
         }
 
         std::vector<uint64_t*> bufferSpecial;
+        std::vector<Stream*> external_s;
         for (uint32_t i = 0; i < GPU.size(); ++i) {
             bufferSpecial.push_back(aux.GPU[i].bufferSPECIAL);
+            external_s.push_back(&GPU[i].s);
         }
 
 #pragma omp parallel num_threads(GPU.size())
@@ -604,7 +610,7 @@ template <ALGO algo> void RNSPoly::moddown(bool ntt, bool free, int aux_num) {
             assert(static_cast<size_t>(i) < GPU.size());
 
             if (!regular) {
-                GPU.at(i).moddownMGPU(aux.GPU.at(i), ntt, free, bufferSpecial);
+                GPU.at(i).moddownMGPU(aux.GPU.at(i), ntt, free, bufferSpecial, external_s);
             } else {
                 GPU.at(i).moddown(aux.GPU.at(i), ntt, free);
             }
@@ -1184,25 +1190,16 @@ RNSPoly& RNSPoly::modup_ksk_moddown_mgpu(const KeySwitchingKey& key, const bool 
             external_s0.push_back(&aux.GPU[i].s);
         }
 
-        if (!MEMCPY_PEER || !keySwitchCapture(GPU.size())) {
 #pragma omp parallel num_threads(GPU.size())
-            {
-                int j = omp_get_thread_num();
+        {
+            int j = omp_get_thread_num();
 
-                if (omp_get_num_threads() != (int)GPU.size())
-                    throw std::invalid_argument("OMP didn't create enough threads");
-                assert(omp_get_num_threads() == (int)GPU.size());
-                assert(static_cast<size_t>(j) < GPU.size());
-                GPU[j].modup_ksk_moddown_mgpu(
-                    aux.GPU[j], key.a.GPU[j], key.b.GPU[j], aux_limbs1.GPU[j], aux_limbs2.GPU[j], moddown, bufferGather, bufferSpecial_c0, bufferSpecial_c1, external_s, signals, thread_stop, external_s0);
-            }
-        } else {
-
-            parallel_for(0, cc.GPUid.size(), 1, [&](int j) {
-
-                GPU[j].modup_ksk_moddown_mgpu(
-                    aux.GPU[j], key.a.GPU[j], key.b.GPU[j], aux_limbs1.GPU[j], aux_limbs2.GPU[j], moddown, bufferGather, bufferSpecial_c0, bufferSpecial_c1, external_s, signals, thread_stop, external_s0);
-            });
+            if (omp_get_num_threads() != (int)GPU.size())
+                throw std::invalid_argument("OMP didn't create enough threads");
+            assert(omp_get_num_threads() == (int)GPU.size());
+            assert(static_cast<size_t>(j) < GPU.size());
+            GPU[j].modup_ksk_moddown_mgpu(
+                aux.GPU[j], key.a.GPU[j], key.b.GPU[j], aux_limbs1.GPU[j], aux_limbs2.GPU[j], moddown, bufferGather, bufferSpecial_c0, bufferSpecial_c1, external_s, signals, thread_stop, external_s0);
         }
 
         if (MEMCPY_PEER) {

@@ -1,7 +1,9 @@
+#include "CKKS/Bootstrap.cuh"
 #include "CKKS/BootstrapPrecomputation.cuh"
 #include "CKKS/Ciphertext.cuh"
 #include "CKKS/Context.cuh"
 
+#include "CKKS/OpGraphs.cuh"
 #include "CKKS/OpenFheCompat.cuh"
 #include <hip/hip_runtime.h>
 #include <source_location>
@@ -368,6 +370,7 @@ std::vector<std::vector<int>> ContextData::generateGPUdigits(const int dnum, con
 }
 
 RNSPoly& ContextData::getKeySwitchAux() {
+    graphs::Lazy lazy;
     if (key_switch_aux == nullptr) {
         key_switch_aux = std::make_unique<RNSPoly>(*this, L, false);
         key_switch_aux->onSizeChanged = [] { HipNvtxLifetimeRefresh(ContextData::loc); };
@@ -379,6 +382,7 @@ RNSPoly& ContextData::getKeySwitchAux() {
 }
 
 RNSPoly& ContextData::getKeySwitchAux2() {
+    graphs::Lazy lazy;
     if (key_switch_aux2 == nullptr) {
         key_switch_aux2 = std::make_unique<RNSPoly>(*this, L, false);
         key_switch_aux2->onSizeChanged = [] { HipNvtxLifetimeRefresh(ContextData::loc); };
@@ -389,6 +393,7 @@ RNSPoly& ContextData::getKeySwitchAux2() {
 }
 
 RNSPoly& ContextData::getModdownAux(const int num) {
+    graphs::Lazy lazy;
     if (moddown_aux[num % moddown_aux.size()] == nullptr) {
         moddown_aux[num % moddown_aux.size()] = std::make_unique<RNSPoly>(*this, L, false);
         moddown_aux[num % moddown_aux.size()]->onSizeChanged = [] { HipNvtxLifetimeRefresh(ContextData::loc); };
@@ -663,6 +668,7 @@ KeySwitchingKey& ContextData::GetRotationKey(int index, const KeyHash& keyID, in
 }
 
 void ContextData::AddRotationKey(int index, KeySwitchingKey&& ksk) {
+    dropGraphs(this);
 
     while (index < 0)
         index += this->N / 2;
@@ -681,6 +687,7 @@ bool ContextData::HasRotationKey(int index, const KeyHash& keyID) {
 }
 
 void ContextData::AddEvalKey(KeySwitchingKey&& ksk) {
+    dropGraphs(this);
     if (!precom.keys.contains(ksk.keyID))
         precom.keys[ksk.keyID] = Precomputations::KeyPrecomputations{};
     std::unique_ptr<KeySwitchingKey> key = std::make_unique<KeySwitchingKey>(std::move(ksk));
@@ -699,6 +706,7 @@ KeySwitchingKey& ContextData::GetEvalKey(const KeyHash& keyID) {
 }
 
 void ContextData::AddBootPrecomputation(int slots, BootstrapPrecomputation&& precomp) {
+    dropGraphs(this);
 
     const auto plaintextsMB = [&](const std::vector<Plaintext>& pts) {
         long long bytes = 0;
@@ -886,6 +894,7 @@ std::vector<std::vector<LimbRecord>> ContextData::generateSplitSpecialMeta(std::
 }
 
 ContextData::~ContextData() {
+    dropGraphs(this);
 
     HipNvtxLifetimeUnregisterBytes(loc, this, "Precomputed");
     HipNvtxLifetimeUnregisterBytes(loc, this, "Buffers");
@@ -959,6 +968,9 @@ bool ContextData::hasAuxilarPoly() const {
 }
 
 RNSPoly ContextData::getAuxilarPoly() {
+    if (graphs::building())
+        return RNSPoly(*this);
+
     if (precom.auxPoly.empty()) {
         return RNSPoly(*this);
     } else {
@@ -969,6 +981,10 @@ RNSPoly ContextData::getAuxilarPoly() {
 }
 
 void ContextData::returnAuxilarPoly(RNSPoly&& c) {
+    if (graphs::building()) {
+        RNSPoly freed(std::move(c));
+        return;
+    }
     precom.auxPoly.emplace_back(std::move(c));
 }
 
@@ -979,6 +995,7 @@ void ContextData::trimAuxilarPoly(size_t size) {
 }
 
 void ContextData::clearAuxilarPoly() {
+    dropGraphs(this);
 
     HIP_CHECK(hipDeviceSynchronize());
     FIDESlib::gpufree_presynced = true;
@@ -987,6 +1004,7 @@ void ContextData::clearAuxilarPoly() {
 }
 
 void ContextData::clearAutomorphismKeys(const KeyHash& KeyID) {
+    dropGraphs(this);
     for (auto& i : precom.keys) {
         if (KeyID.empty() || KeyID == i.first) {
             i.second.rot_keys.clear();
@@ -995,6 +1013,7 @@ void ContextData::clearAutomorphismKeys(const KeyHash& KeyID) {
 }
 
 void ContextData::clearEvalMultKeys(const KeyHash& KeyID) {
+    dropGraphs(this);
     for (auto& i : precom.keys) {
         if (KeyID.empty() || KeyID == i.first) {
             i.second.eval_key.reset();
@@ -1003,6 +1022,7 @@ void ContextData::clearEvalMultKeys(const KeyHash& KeyID) {
 }
 
 void ContextData::clearBootPrecomputation(const int slots) {
+    dropGraphs(this);
     if (slots == -1)
         precom.boot.clear();
     else {
@@ -1013,6 +1033,7 @@ void ContextData::clearBootPrecomputation(const int slots) {
 }
 
 void ContextData::clearParamSwitchKeys(const KeyHash& KeyID) {
+    dropGraphs(this);
 
     if (KeyID.empty())
         map_param_switch.clear();
@@ -1093,6 +1114,7 @@ void SetCurrentContext(Context& cc) {
 }
 
 void AddSecretSwitchingKey(KeySwitchingKey&& ksk_a, KeySwitchingKey&& ksk_b) {
+    dropGraphs(nullptr);
 
     KeyHash id_a = ksk_a.keyID;
     KeyHash id_b = ksk_b.keyID;

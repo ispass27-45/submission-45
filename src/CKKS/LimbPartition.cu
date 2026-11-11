@@ -259,7 +259,20 @@ void LimbPartition::generate(std::vector<LimbRecord>& records,
         HipCheckErrorModNoSync;
     }
     if (size > 0) {
-        if (!noptr) {
+        if (!noptr && graphs::isTable(ptrs.data)) {
+
+            auto fresh = [&](VectorGPU<void*>& t, bool aux) {
+                std::vector<void*> all(t.size, nullptr);
+                for (size_t j = 0; j < limbs.size(); ++j)
+                    all[j] = limbs[j].index() == U32 ? (void*)(aux ? std::get<U32>(limbs[j]).aux.data : std::get<U32>(limbs[j]).v.data) :
+                                                       (void*)(aux ? std::get<U64>(limbs[j]).aux.data : std::get<U64>(limbs[j]).v.data);
+                t.data = static_cast<void**>(graphs::constant(t.size * sizeof(void*)));
+                HIP_CHECK(hipMemcpyAsync(t.data, all.data(), t.size * sizeof(void*), hipMemcpyHostToDevice, s.ptr()));
+            };
+            fresh(ptrs, false);
+            if (auxptrs)
+                fresh(*auxptrs, true);
+        } else if (!noptr) {
             HIP_CHECK(hipMemcpyAsync(ptrs.data + limbs_size, cpu_ptr.data(), size * sizeof(void*), hipMemcpyHostToDevice, s.ptr()));
             HipCheckErrorModNoSync;
             if (auxptrs) {
@@ -295,7 +308,11 @@ void LimbPartition::generateSpecialLimb(const bool zero_out, const bool for_comm
 
         if ((for_communication && cc.GPUid.size() > 0)) {
             assert(SPECIALlimb.size() == 0);
-            HIP_CHECK(hipMalloc(&bufferSPECIAL, std::max(1ul, cc.N * SPECIALmeta.size() * 2 * sizeof(uint64_t))));
+            const size_t bytes = std::max(1ul, cc.N * SPECIALmeta.size() * 2 * sizeof(uint64_t));
+            if (graphs::building())
+                bufferSPECIAL = static_cast<uint64_t*>(graphs::alloc(bytes, s.ptr()));
+            else
+                HIP_CHECK(hipMalloc(&bufferSPECIAL, bytes));
             generate(SPECIALmeta, SPECIALlimb, SPECIALlimbptr, (int)SPECIALmeta.size() - 1, &SPECIALauxptr, bufferSPECIAL, 0, bufferSPECIAL, cc.N * SPECIALmeta.size());
         } else {
             assert(bufferSPECIAL == nullptr);
@@ -745,6 +762,8 @@ void LimbPartition::rescale(int slots) {
 }
 
 void* LimbPartition::table(const int t, const size_t bytes) {
+    if (graphs::building())
+        return graphs::constant(bytes);
     if (tableSize[t] < bytes) {
         if (tables[t])
             HIP_CHECK(hipFreeAsync(tables[t], s.ptr()));

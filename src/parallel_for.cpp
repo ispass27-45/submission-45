@@ -17,6 +17,7 @@ void FIDESlib::parallel_for(int init, int end, int increment, const std::functio
 }
 
 void FIDESlib::openmp_synchronize() {
+    stream_publish_snapshot();
 #pragma omp barrier
     if (omp_get_level() == 1) {
 #pragma omp single

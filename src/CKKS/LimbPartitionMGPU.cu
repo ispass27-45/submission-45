@@ -40,16 +40,15 @@ static bool envGraphCapture(bool def = false) {
         out = atoi(res);
         std::cout << "FIDESLIB_USE_GRAPH_CAPTURE=" << res << ", set to: " << out << std::endl;
     }
+
+    if (out)
+        setenv("DEBUG_HIP_GRAPH_MIN_OVERLAP", "0", 1);
     return out;
 }
 
 bool MEMCPY_PEER = envMemcopyPeer(true);
-bool GRAPH_CAPTURE = envGraphCapture(false);
+bool GRAPH_CAPTURE = envGraphCapture(true);
 bool PEER_ACCESS = envPeerAccess(false);
-
-bool keySwitchCapture(const size_t gpus) {
-    return GRAPH_CAPTURE && (gpus == 1 || (!MEMCPY_PEER && !PEER_ACCESS));
-}
 
 void LimbPartition::rescaleMGPU(int slots) {
     const int limbsize = getLimbSize(*level);
@@ -385,9 +384,13 @@ void LimbPartition::dotKSKfusedMGPU(LimbPartition& out2, const LimbPartition& di
         HIP_CHECK(hipMallocAsync(&digits.data, digits.size * sizeof(void**), s.ptr()));
     } else {
 
-        if (digitsTable == nullptr)
-            HIP_CHECK(hipMallocAsync(&digitsTable, digits.size * sizeof(void**), s.ptr()));
-        digits.data = digitsTable;
+        if (graphs::building()) {
+            digits.data = static_cast<void***>(graphs::constant(digits.size * sizeof(void**)));
+        } else {
+            if (digitsTable == nullptr)
+                HIP_CHECK(hipMallocAsync(&digitsTable, digits.size * sizeof(void**), s.ptr()));
+            digits.data = digitsTable;
+        }
     }
 
     std::vector<void**> h_digits(cc.dnum * 6, nullptr);
@@ -458,13 +461,17 @@ void LimbPartition::fusedHoistRotate(int n,
 
     vector_gpu digits{ .size = n * cc.dnum * 6 + cc.dnum * 6 + 4 * n + n };
 
-    if (hoistTableSize < static_cast<size_t>(digits.size)) {
-        if (hoistTable)
-            HIP_CHECK(hipFreeAsync(hoistTable, s.ptr()));
-        HIP_CHECK(hipMallocAsync(&hoistTable, digits.size * sizeof(void**), s.ptr()));
-        hoistTableSize = digits.size;
+    if (graphs::building()) {
+        digits.data = static_cast<void***>(graphs::constant(digits.size * sizeof(void**)));
+    } else {
+        if (hoistTableSize < static_cast<size_t>(digits.size)) {
+            if (hoistTable)
+                HIP_CHECK(hipFreeAsync(hoistTable, s.ptr()));
+            HIP_CHECK(hipMallocAsync(&hoistTable, digits.size * sizeof(void**), s.ptr()));
+            hoistTableSize = digits.size;
+        }
+        digits.data = hoistTable;
     }
-    digits.data = hoistTable;
 
     std::vector<void**> h_digits(n * cc.dnum * 6 + cc.dnum * 6 + 4 * n + n, nullptr);
 
@@ -569,6 +576,7 @@ void LimbPartition::fusedHoistRotate(int n,
 }
 
 namespace {
+
 struct KsmGraph {
     hipGraph_t first;
     hipGraphExec_t second;
@@ -582,8 +590,22 @@ struct ModupGraph {
     uint64_t buffC0, buffC1;
 };
 
+void orderGraphStreams(ContextData& cc, const int id, Stream& s, const bool before) {
+    for (int d = 0; d < cc.dnum; ++d) {
+        std::vector<Stream*> used = { &cc.digitStream[d][id], &cc.digitStream2[d][id] };
+        for (size_t j = 0; j < cc.GPUid.size(); ++j)
+            if (j != static_cast<size_t>(id))
+                used.push_back(&cc.digitStreamForMemcpyPeer[d][id][j]);
+        for (Stream* u : used)
+            before ? s.wait(*u) : u->wait(s);
+    }
+}
+
 std::map<Parameters, std::map<std::tuple<int, bool>, KsmGraph>> ksmGraphs[8];
 std::map<Parameters, std::map<int, ModupGraph>> modupGraphs[8];
+
+std::map<Parameters, std::map<std::tuple<int, bool>, CaptureSync>> ksmSync[8];
+std::map<Parameters, std::map<int, CaptureSync>> modupSync[8];
 
 template <typename G> void dropGraph(G& g) {
     if (g.second)
@@ -601,8 +623,14 @@ void dropMGPUGraphs(const Parameters& param, const std::vector<int>& GPUid) {
         }
         for (auto& [k, g] : modupGraphs[id][param])
             dropGraph(g);
+        for (auto& [k, sy] : ksmSync[id][param])
+            free_capture_sync(sy);
+        for (auto& [k, sy] : modupSync[id][param])
+            free_capture_sync(sy);
         ksmGraphs[id].erase(param);
         modupGraphs[id].erase(param);
+        ksmSync[id].erase(param);
+        modupSync[id].erase(param);
     }
 }
 
@@ -619,12 +647,8 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
     std::vector<std::vector<std::vector<std::pair<uint64_t, TimelineSemaphore*>>>>& signal,
     std::vector<std::atomic_uint64_t*>& thread_stop,
     const std::vector<Stream*>& external_s0) {
-    const bool capture = keySwitchCapture(cc.GPUid.size());
     auto& map_c_to_map_graph_exec = ksmGraphs;
-
-    static std::atomic_uint64_t skip_shared;
-    std::atomic_uint64_t skip_own{ 0 };
-    std::atomic_uint64_t& skip = MEMCPY_PEER ? skip_shared : skip_own;
+    uint64_t skip = 0;
 
     HIP_CHECK(hipSetDevice(device));
 
@@ -672,7 +696,9 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
 
     size_t digits_size = 6 * cc.dnum;
     void*** digits;
-    if (exec_old != map_exec.end()) {
+    if (graphs::building()) {
+        digits = static_cast<void***>(graphs::constant(6 * cc.dnum * sizeof(void**)));
+    } else if (exec_old != map_exec.end()) {
         digits = exec_old->second.digits;
     } else if (GRAPH_CAPTURE) {
 
@@ -693,6 +719,8 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
         h_digits[j + 4 * cc.dnum] = ksk_a.limbptr.data;
         h_digits[j + 5 * cc.dnum] = ksk_b.limbptr.data;
     }
+    if (!graphs::building() && exec_old != map_exec.end())
+        orderGraphStreams(cc, id, s, true);
     HIP_CHECK(hipMemcpyAsync(digits, h_digits.data(), digits_size * sizeof(void**), hipMemcpyDefault, s.ptr()));
 
     s.wait(auxLimbs1.s);
@@ -705,122 +733,48 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
 
     HIP_CHECK(hipEventCreateWithFlags(&ev, hipEventDisableTiming));
 
-    constexpr bool SERIAL_MGPU_PRINT = false;
     std::set<Stream*> join_at_end;
 
     HipCheckErrorModNoSync;
 
-    if (capture) {
-        if ((!MEMCPY_PEER || (MEMCPY_PEER && id == 0))) {
-            if (exec_old != map_exec.end()) {
-                auto& graph_data = exec_old->second;
-                if (graph_data.buffKeyA == ksk_a.uid && graph_data.buffKeyB == ksk_b.uid && graph_data.buffAux1 == auxLimbs1.uid &&
-                    graph_data.buffAux2 == auxLimbs2.uid && graph_data.buffC0 == c0.uid && graph_data.buffC1 == c1.uid) {
+    if (GRAPH_CAPTURE) {
+        if (exec_old != map_exec.end()) {
+            auto& graph_data = exec_old->second;
+            if (graph_data.buffKeyA == ksk_a.uid && graph_data.buffKeyB == ksk_b.uid && graph_data.buffAux1 == auxLimbs1.uid &&
+                graph_data.buffAux2 == auxLimbs2.uid && graph_data.buffC0 == c0.uid && graph_data.buffC1 == c1.uid) {
 
-                    skip = 1;
-                } else {
-
-                    skip = 0;
-                }
+                skip = 1;
             } else {
+
                 skip = 0;
             }
+        } else {
+            skip = 0;
         }
+
     } else {
         skip = 0;
     }
 
-    if (MEMCPY_PEER && capture) {
-        if (SERIAL_MGPU_PRINT)
-            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-        *thread_stop[id] += 1;
-        if (id == 0) {
-            for (uint32_t peer = 1; peer < cc.GPUid.size(); ++peer) {
-                while (*thread_stop[peer] < *thread_stop[0])
-                    ;
-
-                if (SERIAL_MGPU_PRINT)
-                    std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << " " << *thread_stop[peer] << std::endl;
-                s.wait(*external_s[peer]);
-            }
-            if (skip == 1) {
-                *thread_stop[id] += 1;
-                goto skip_capture;
-            }
-            HIP_CHECK(hipStreamBeginCapture(s.ptr(), hipStreamCaptureModeGlobal  ));
-            stream_capture_begin(s.ptr());
-        } else {
-            while (*thread_stop[id] >= *thread_stop[id - 1])
-                ;
-
-            if (skip == 1) {
-                *thread_stop[id] += 1;
-                goto skip_capture;
-            }
-            if (SERIAL_MGPU_PRINT)
-                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-        }
-
-        if (id != 0) {
-            s.wait(*external_s[0]);
-            if (SERIAL_MGPU_PRINT)
-                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-            *thread_stop[id] += 1;
-            while (*thread_stop[id] >= *thread_stop[id - 1])
-                ;
-            if (SERIAL_MGPU_PRINT)
-                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-        } else {
-            if (SERIAL_MGPU_PRINT)
-                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-            *thread_stop[id] += 1;
-            while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                ;
-            if (SERIAL_MGPU_PRINT)
-                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-        }
-    } else if (capture) {
+    if (GRAPH_CAPTURE) {
         if (skip == 1) {
             goto skip_capture;
         }
         openmp_synchronize();
-        if (capture) {
+        if (GRAPH_CAPTURE) {
             HipCheckErrorModNoSync;
 
             HIP_CHECK(hipStreamBeginCapture(s.ptr(), hipStreamCaptureModeThreadLocal  ));
             stream_capture_begin(s.ptr());
+            if ((MEMCPY_PEER || PEER_ACCESS) && cc.GPUid.size() > 1)
+                stream_capture_sync(ksmSync[id][this->cc.param][{ *level, moddown }], s.ptr());
         }
     }
 
     HipCheckErrorModNoSync;
-    if (MEMCPY_PEER && capture) {
-    } else {
-        openmp_synchronize();
-    }
+    openmp_synchronize();
+
     HipCheckErrorModNoSync;
-    if (cc.GPUid.size() > 1) {
-
-        if (MEMCPY_PEER && capture) {
-            for (int i_ = 0; i_ < 2; ++i_) {
-                for (uint32_t j = 0; j < cc.GPUid.size(); ++j) {
-                    if (j != static_cast<uint32_t>(id)) {
-
-                    }
-                }
-            }
-
-            for (int i_ = 0; i_ < 2; ++i_) {
-                for (uint32_t j = 0; j < cc.GPUid.size(); ++j) {
-                    if (j != static_cast<uint32_t>(id)) {
-                        cc.digitStreamForMemcpyPeer[cc.dnum > 1 ? i_ : 0].at(id).at(j).wait(s);
-                        cc.digitStreamForMemcpyPeer[cc.dnum > 1 ? i_ : 0].at(id).at(j).wait(*external_s[j]);
-
-                        join_at_end.insert(&cc.digitStreamForMemcpyPeer[cc.dnum > 1 ? i_ : 0].at(id).at(j));
-                    }
-                }
-            }
-        }
-    }
 
 #if 1
     HipCheckErrorModNoSync;
@@ -902,24 +856,8 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
 
                             }
                         }
-                        if (MEMCPY_PEER && capture) {
-                            if (SERIAL_MGPU_PRINT)
-                                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                            *thread_stop[id] += 1;
-                            if (id != 0) {
-                                while (*thread_stop[id] >= *thread_stop[id - 1])
-                                    ;
-                                if (SERIAL_MGPU_PRINT)
-                                    std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                            } else {
-                                while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                                    ;
-                                if (SERIAL_MGPU_PRINT)
-                                    std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                            }
-                        } else {
-                            openmp_synchronize();
-                        }
+                        openmp_synchronize();
+
                         for (uint32_t i = 0; i < cc.GPUid.size(); ++i) {
                             if (i != static_cast<uint32_t>(id)) {
 
@@ -948,7 +886,8 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
                                         if (j != i) {
                                             Stream& stream_ = cc.digitStreamForMemcpyPeer.at(d).at(i).at(j);
                                             stream_.wait(stream);
-                                            if (0 && capture) {
+                                            stream_.wait_recorded(cc.digitStream.at(d).at(j));
+                                            if (0 && GRAPH_CAPTURE) {
                                                 HipCheckErrorModNoSync;
                                                 transferKernel((float*)(bufferGATHER + cc.N * (start + start_d_i)),
                                                     (float*)(bufferGather_[j] + cc.N * (start + start_d_i)),
@@ -979,24 +918,7 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
                             start += cc.meta[i].size();
                         }
                     }
-                    if (MEMCPY_PEER && capture) {
-                        if (SERIAL_MGPU_PRINT)
-                            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                        *thread_stop[id] += 1;
-                        if (id != 0) {
-                            while (*thread_stop[id] >= *thread_stop[id - 1])
-                                ;
-                            if (SERIAL_MGPU_PRINT)
-                                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                        } else {
-                            while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                                ;
-                            if (SERIAL_MGPU_PRINT)
-                                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                        }
-                    } else {
-                        openmp_synchronize();
-                    }
+                    openmp_synchronize();
 
                     {
                         int start = 0;
@@ -1067,46 +989,13 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
             } else if (cc.GPUid.size() > 1) {
                 stream.record();
 
-                if (MEMCPY_PEER && capture) {
-                    if (SERIAL_MGPU_PRINT)
-                        std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    *thread_stop[id] += 1;
-                    if (id != 0) {
-                        while (*thread_stop[id] >= *thread_stop[id - 1])
-                            ;
-                        if (SERIAL_MGPU_PRINT)
-                            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    } else {
-                        while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                            ;
-                        if (SERIAL_MGPU_PRINT)
-                            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    }
-                } else {
-                    openmp_synchronize();
-                }
+                openmp_synchronize();
+
                 for (uint32_t i = 0; i < cc.GPUid.size(); ++i) {
                     if (static_cast<uint32_t>(id) != i)
                         stream.wait_recorded(cc.digitStream[d][i]);
                 }
-                if (MEMCPY_PEER && capture) {
-                    if (SERIAL_MGPU_PRINT)
-                        std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    *thread_stop[id] += 1;
-                    if (id != 0) {
-                        while (*thread_stop[id] >= *thread_stop[id - 1])
-                            ;
-                        if (SERIAL_MGPU_PRINT)
-                            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    } else {
-                        while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                            ;
-                        if (SERIAL_MGPU_PRINT)
-                            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    }
-                } else {
-                    openmp_synchronize();
-                }
+                openmp_synchronize();
             }
         }
 
@@ -1300,6 +1189,8 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
                 std::cout << "/** communicate */" << std::endl;
             if (!PEER_ACCESS && cc.GPUid.size() > 1) {
                 if (MEMCPY_PEER) {
+                    (i_ == 0 ? s : c0.s).record();
+                    openmp_synchronize();
 
                     {
                         Stream& stream = i_ == 0 ? s : c0.s;
@@ -1318,8 +1209,9 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
                                         if (j != i) {
                                             Stream& stream_ = cc.digitStreamForMemcpyPeer.at(cc.dnum > 1 ? i_ : 0).at(i).at(j);
                                             stream_.wait(stream);
+                                            stream_.wait_recorded(i_ == 0 ? *external_s[j] : *external_s0[j]);
 
-                                            if (0 && capture) {
+                                            if (0 && GRAPH_CAPTURE) {
                                                 HipCheckErrorModNoSync;
                                                 transferKernel((float*)(ptr),
                                                     (float*)(bufferSpecial_[j] + (cc.splitSpecialMeta.at(i).at(0).id - SPECIALmeta.at(0).id) * cc.N),
@@ -1349,24 +1241,7 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
                             }
                         }
                     }
-                    if (MEMCPY_PEER && capture) {
-                        if (SERIAL_MGPU_PRINT)
-                            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                        *thread_stop[id] += 1;
-                        if (id != 0) {
-                            while (*thread_stop[id] >= *thread_stop[id - 1])
-                                ;
-                            if (SERIAL_MGPU_PRINT)
-                                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                        } else {
-                            while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                                ;
-                            if (SERIAL_MGPU_PRINT)
-                                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                        }
-                    } else {
-                        openmp_synchronize();
-                    }
+                    openmp_synchronize();
 
                     {
                         Stream& stream = i_ == 0 ? s : c0.s;
@@ -1379,7 +1254,7 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
                                 for (uint32_t j = 0; j < cc.GPUid.size(); ++j) {
                                     if (j == static_cast<uint32_t>(id)) {
                                         if (i != j) {
-                                            if (0 && capture) {
+                                            if (0 && GRAPH_CAPTURE) {
                                                 HipCheckErrorModNoSync;
                                                 pollingKernel(signal[cc.dnum + i_][j][i].second, signal[cc.dnum + i_][j][i].first + 3, stream.ptr());
                                                 HipCheckErrorModNoSync;
@@ -1422,48 +1297,14 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
             } else if (cc.GPUid.size() > 1) {
                 stream.record();
 
-                if (MEMCPY_PEER && capture) {
-                    if (SERIAL_MGPU_PRINT)
-                        std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    *thread_stop[id] += 1;
-                    if (id != 0) {
-                        while (*thread_stop[id] >= *thread_stop[id - 1])
-                            ;
-                        if (SERIAL_MGPU_PRINT)
-                            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    } else {
-                        while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                            ;
-                        if (SERIAL_MGPU_PRINT)
-                            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    }
-                } else {
-                    openmp_synchronize();
-                }
+                openmp_synchronize();
 
                 for (uint32_t i = 0; i < cc.GPUid.size(); ++i) {
                     if (static_cast<uint32_t>(id) != i)
                         stream.wait_recorded(i_ == 0 ? *external_s[i] : *external_s0[i]);
                 }
 
-                if (MEMCPY_PEER && capture) {
-                    if (SERIAL_MGPU_PRINT)
-                        std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    *thread_stop[id] += 1;
-                    if (id != 0) {
-                        while (*thread_stop[id] >= *thread_stop[id - 1])
-                            ;
-                        if (SERIAL_MGPU_PRINT)
-                            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    } else {
-                        while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                            ;
-                        if (SERIAL_MGPU_PRINT)
-                            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-                    }
-                } else {
-                    openmp_synchronize();
-                }
+                openmp_synchronize();
             }
         }
 
@@ -1693,35 +1534,12 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
             }
         }
     }
-    if (MEMCPY_PEER && capture) {
-        if (SERIAL_MGPU_PRINT)
-            std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-        *thread_stop[id] += 1;
-        if (id != 0) {
-            while (*thread_stop[id] >= *thread_stop[id - 1])
-                ;
-            if (SERIAL_MGPU_PRINT)
-                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-        } else {
-            while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                ;
-            if (SERIAL_MGPU_PRINT)
-                std::cout << "Thread " << id << " checkpoint " << *thread_stop[id] << std::endl;
-            for (uint32_t peer = 1; peer < cc.GPUid.size(); ++peer) {
-                s.wait(*external_s[peer]);
-            }
-            HipCheckErrorModNoSync;
+    openmp_synchronize();
+    HipCheckErrorModNoSync;
 
-            HipCheckErrorModNoSync;
-        }
-    } else {
-        openmp_synchronize();
-        HipCheckErrorModNoSync;
+    HipCheckErrorModNoSync;
 
-        HipCheckErrorModNoSync;
-    }
-
-    if (0 && id == 0 && capture) {
+    if (0 && id == 0 && GRAPH_CAPTURE) {
 
         hipStreamCaptureStatus status;
         hipGraph_t capturing_graph;
@@ -1735,41 +1553,41 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
     }
 
     HipCheckErrorModNoSync;
-    if ((MEMCPY_PEER && capture && id == 0) || (!MEMCPY_PEER && capture)) {
+    if (GRAPH_CAPTURE) {
         {
             bool ok = true;
             if (exec_old != map_exec.end()) {
-                if (!MEMCPY_PEER)
-                    openmp_synchronize();
+                openmp_synchronize();
+                stream_capture_join();
                 HIP_CHECK(hipGraphDestroy(exec_old->second.first));
                 HIP_CHECK(hipStreamEndCapture(s.ptr(), &(exec_old->second.first)));
+                stream_capture_order_syncs(exec_old->second.first);
+
+                chain_graph(exec_old->second.first);
                 stream_capture_end();
-                if (!MEMCPY_PEER)
-                    openmp_synchronize();
+                openmp_synchronize();
 
                 HipCheckErrorModNoSync;
                 hipGraphExecUpdateResult result;
 
-                if (hipGraphExecUpdate(exec_old->second.second, (exec_old->second.first), nullptr, &result) != hipSuccess) {
+                const hipError_t update = hipGraphExecUpdate(exec_old->second.second, (exec_old->second.first), nullptr, &result);
+                if (update != hipSuccess || result != hipGraphExecUpdateSuccess) {
                     (void)hipGetLastError();
-                    result = hipGraphExecUpdateError;
-                }
-
-                if (result != hipGraphExecUpdateSuccess) {
                     ok = false;
-                    std::cout << "Graph update failed" << std::endl;
                 }
             } else {
                 ok = false;
                 hipGraph_t graph;
-                if (!MEMCPY_PEER)
-                    openmp_synchronize();
+                openmp_synchronize();
+                stream_capture_join();
                 HIP_CHECK(hipStreamEndCapture(s.ptr(), &graph));
+                stream_capture_order_syncs(graph);
+
+                chain_graph(graph);
                 stream_capture_end();
                 HipCheckErrorModNoSync;
 
-                if (!MEMCPY_PEER)
-                    openmp_synchronize();
+                openmp_synchronize();
 
                 exec_old = map_exec
                                .emplace(std::tuple<int, bool>{ *level, moddown },
@@ -1812,29 +1630,20 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
             }
         }
     skip_capture:
-        if ((MEMCPY_PEER && capture && id == 0) || (!MEMCPY_PEER && capture)) {
+        if (GRAPH_CAPTURE) {
             HipCheckErrorModNoSync;
             const bool ccl = !MEMCPY_PEER && !PEER_ACCESS && cc.GPUid.size() > 1;
+            orderGraphStreams(cc, id, s, true);
             if (ccl)
                 ccl_before(s.ptr());
             HIP_CHECK(hipGraphLaunch(exec_old->second.second, s.ptr()));
             if (ccl)
                 ccl_after(s.ptr());
+            orderGraphStreams(cc, id, s, false);
 
         }
     }
 
-    if (MEMCPY_PEER && capture) {
-        if (skip) {
-            openmp_synchronize();
-        } else {
-            *thread_stop[id] += 1;
-        }
-
-        if (id != 0) {
-            s.wait(*external_s[0]);
-        }
-    }
     c0.s.wait(s);
     auxLimbs1.s.wait(s);
     auxLimbs2.s.wait(s);
@@ -1850,12 +1659,9 @@ void LimbPartition::modup_ksk_moddown_mgpu(LimbPartition& c0,
 }
 
 void LimbPartition::modupMGPU(LimbPartition& aux, const std::vector<uint64_t*>& bufferGather_, std::vector<std::atomic_uint64_t*>& thread_stop, std::vector<Stream*>& external_s) {
-    const bool capture = keySwitchCapture(cc.GPUid.size());
-    auto& map_c_to_map_graph_exec = modupGraphs;
 
-    static std::atomic_uint64_t skip_shared;
-    std::atomic_uint64_t skip_own{ 0 };
-    std::atomic_uint64_t& skip = MEMCPY_PEER ? skip_shared : skip_own;
+    auto& map_c_to_map_graph_exec = modupGraphs;
+    uint64_t skip = 0;
 
     auto& map_exec = map_c_to_map_graph_exec[id][this->cc.param];
     auto exec_old = map_exec.find(*level);
@@ -1884,70 +1690,34 @@ void LimbPartition::modupMGPU(LimbPartition& aux, const std::vector<uint64_t*>& 
     const int digits_per_it = MEMCPY_PEER ? 1 : 1  ;
 
     s.wait(c0.s);
-    if (capture) {
-        if ((!MEMCPY_PEER || (MEMCPY_PEER && id == 0))) {
-            if (exec_old != map_exec.end()) {
-                auto& graph_data = exec_old->second;
-                if (graph_data.buffC0 == c0.uid && graph_data.buffC1 == c1.uid) {
+    if (GRAPH_CAPTURE) {
+        if (exec_old != map_exec.end()) {
+            auto& graph_data = exec_old->second;
+            if (graph_data.buffC0 == c0.uid && graph_data.buffC1 == c1.uid) {
 
-                    skip = 1;
-                } else {
-
-                    skip = 0;
-                }
+                skip = 1;
             } else {
+
                 skip = 0;
             }
+        } else {
+            skip = 0;
         }
+
     } else {
         skip = 0;
     }
-    if (MEMCPY_PEER && capture) {
-        *thread_stop[id] += 1;
-        if (id == 0) {
-            for (uint32_t peer = 1; peer < cc.GPUid.size(); ++peer) {
-                while (*thread_stop[peer] < *thread_stop[0])
-                    ;
+    if (skip == 1) {
+        goto skip_capture;
+    }
+    openmp_synchronize();
+    if (GRAPH_CAPTURE) {
+        HipCheckErrorModNoSync;
 
-                s.wait(*external_s[peer]);
-            }
-            if (skip == 1) {
-                *thread_stop[id] += 1;
-                goto skip_capture;
-            }
-            HIP_CHECK(hipStreamBeginCapture(s.ptr(), hipStreamCaptureModeGlobal  ));
-            stream_capture_begin(s.ptr());
-        } else {
-            while (*thread_stop[id] >= *thread_stop[id - 1])
-                ;
-
-            if (skip == 1) {
-                *thread_stop[id] += 1;
-                goto skip_capture;
-            }
-        }
-
-        if (id != 0) {
-            s.wait(*external_s[0]);
-            *thread_stop[id] += 1;
-            while (*thread_stop[id] >= *thread_stop[id - 1])
-                ;
-        } else {
-            *thread_stop[id] += 1;
-            while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                ;
-        }
-    } else {
-        if (skip == 1) {
-            goto skip_capture;
-        }
-        openmp_synchronize();
-        if (capture) {
-            HipCheckErrorModNoSync;
-
-            HIP_CHECK(hipStreamBeginCapture(s.ptr(), hipStreamCaptureModeThreadLocal  ));
-            stream_capture_begin(s.ptr());
-        }
+        HIP_CHECK(hipStreamBeginCapture(s.ptr(), hipStreamCaptureModeThreadLocal  ));
+        stream_capture_begin(s.ptr());
+        if ((MEMCPY_PEER || PEER_ACCESS) && cc.GPUid.size() > 1)
+            stream_capture_sync(modupSync[id][this->cc.param][*level], s.ptr());
     }
 
     if constexpr (PRINT) {
@@ -2024,22 +1794,13 @@ void LimbPartition::modupMGPU(LimbPartition& aux, const std::vector<uint64_t*>& 
         {
             if (!PEER_ACCESS && cc.GPUid.size() > 1) {
                 if (MEMCPY_PEER) {
-                    for (size_t i = 0; i < cc.GPUid.size(); ++i) {
-                        cc.digitStreamForMemcpyPeer.at(d).at(i).at(id).wait(s);
 
-                    }
-                    if (MEMCPY_PEER && capture) {
-                        *thread_stop[id] += 1;
-                        if (id != 0) {
-                            while (*thread_stop[id] >= *thread_stop[id - 1])
-                                ;
-                        } else {
-                            while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                                ;
-                        }
-                    } else {
-                        openmp_synchronize();
-                    }
+                    s.record();
+                    openmp_synchronize();
+
+                    for (size_t j = 0; j < cc.GPUid.size(); ++j)
+                        if (j != static_cast<size_t>(id))
+                            cc.digitStreamForMemcpyPeer.at(d).at(id).at(j).wait_recorded(*external_s[j]);
                     {
                         int start = 0;
                         for (size_t i = 0; i < cc.GPUid.size(); ++i) {
@@ -2085,18 +1846,8 @@ void LimbPartition::modupMGPU(LimbPartition& aux, const std::vector<uint64_t*>& 
                             start += cc.meta[i].size();
                         }
                     }
-                    if (MEMCPY_PEER && capture) {
-                        *thread_stop[id] += 1;
-                        if (id != 0) {
-                            while (*thread_stop[id] >= *thread_stop[id - 1])
-                                ;
-                        } else {
-                            while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                                ;
-                        }
-                    } else {
-                        openmp_synchronize();
-                    }
+                    openmp_synchronize();
+
                     {
                         int start = 0;
                         (void)start;
@@ -2162,34 +1913,13 @@ void LimbPartition::modupMGPU(LimbPartition& aux, const std::vector<uint64_t*>& 
             } else if (cc.GPUid.size() > 1) {
                 stream.record();
 
-                if (MEMCPY_PEER && capture) {
-                    *thread_stop[id] += 1;
-                    if (id != 0) {
-                        while (*thread_stop[id] >= *thread_stop[id - 1])
-                            ;
-                    } else {
-                        while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                            ;
-                    }
-                } else {
-                    openmp_synchronize();
-                }
+                openmp_synchronize();
+
                 for (size_t i = 0; i < cc.GPUid.size(); ++i) {
                     if (static_cast<size_t>(id) != i)
                         stream.wait_recorded(cc.digitStream[d][i]);
                 }
-                if (MEMCPY_PEER && capture) {
-                    *thread_stop[id] += 1;
-                    if (id != 0) {
-                        while (*thread_stop[id] >= *thread_stop[id - 1])
-                            ;
-                    } else {
-                        while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                            ;
-                    }
-                } else {
-                    openmp_synchronize();
-                }
+                openmp_synchronize();
             }
         }
         if constexpr (PRINT) {
@@ -2339,56 +2069,42 @@ void LimbPartition::modupMGPU(LimbPartition& aux, const std::vector<uint64_t*>& 
         }
     }
 
-    if (MEMCPY_PEER && capture) {
-        *thread_stop[id] += 1;
-        if (id != 0) {
-            while (*thread_stop[id] >= *thread_stop[id - 1])
-                ;
-        } else {
-            while (*thread_stop[id] > *thread_stop[cc.GPUid.size() - 1])
-                ;
-            for (uint32_t i = 1; i < external_s.size(); ++i) {
-                s.wait(*external_s[i]);
-            }
-        }
-    } else {
-        openmp_synchronize();
-    }
+    openmp_synchronize();
 
-    if ((MEMCPY_PEER && capture && id == 0) || (!MEMCPY_PEER && capture)) {
+    if (GRAPH_CAPTURE) {
         {
             bool ok = true;
             if (exec_old != map_exec.end()) {
-                if (!MEMCPY_PEER)
-                    openmp_synchronize();
+                openmp_synchronize();
+                stream_capture_join();
                 HIP_CHECK(hipGraphDestroy(exec_old->second.first));
                 HIP_CHECK(hipStreamEndCapture(s.ptr(), &(exec_old->second.first)));
+                stream_capture_order_syncs(exec_old->second.first);
+                if ((MEMCPY_PEER || PEER_ACCESS) && cc.GPUid.size() > 1)
+                    chain_graph(exec_old->second.first);
                 stream_capture_end();
-                if (!MEMCPY_PEER)
-                    openmp_synchronize();
+                openmp_synchronize();
 
                 HipCheckErrorModNoSync;
                 hipGraphExecUpdateResult result;
 
-                if (hipGraphExecUpdate(exec_old->second.second, (exec_old->second.first), nullptr, &result) != hipSuccess) {
+                const hipError_t update = hipGraphExecUpdate(exec_old->second.second, (exec_old->second.first), nullptr, &result);
+                if (update != hipSuccess || result != hipGraphExecUpdateSuccess) {
                     (void)hipGetLastError();
-                    result = hipGraphExecUpdateError;
-                }
-
-                if (result != hipGraphExecUpdateSuccess) {
                     ok = false;
-                    std::cout << "Graph update failed" << std::endl;
                 }
             } else {
                 ok = false;
                 hipGraph_t graph;
-                if (!MEMCPY_PEER)
-                    openmp_synchronize();
+                openmp_synchronize();
+                stream_capture_join();
                 HIP_CHECK(hipStreamEndCapture(s.ptr(), &graph));
+                stream_capture_order_syncs(graph);
+                if ((MEMCPY_PEER || PEER_ACCESS) && cc.GPUid.size() > 1)
+                    chain_graph(graph);
                 stream_capture_end();
                 HipCheckErrorModNoSync;
-                if (!MEMCPY_PEER)
-                    openmp_synchronize();
+                openmp_synchronize();
 
                 exec_old = map_exec.emplace(*level, ModupGraph{ .first = graph, .second = nullptr, .buffC0 = c0.uid, .buffC1 = c1.uid }).first;
             }
@@ -2413,29 +2129,21 @@ void LimbPartition::modupMGPU(LimbPartition& aux, const std::vector<uint64_t*>& 
             }
         }
     skip_capture:
-        if ((MEMCPY_PEER && capture && id == 0) || (!MEMCPY_PEER && capture)) {
+        if (GRAPH_CAPTURE) {
             HipCheckErrorModNoSync;
             const bool ccl = !MEMCPY_PEER && !PEER_ACCESS && cc.GPUid.size() > 1;
+            orderGraphStreams(cc, id, s, true);
             if (ccl)
                 ccl_before(s.ptr());
             HIP_CHECK(hipGraphLaunch(exec_old->second.second, s.ptr()));
             if (ccl)
                 ccl_after(s.ptr());
+            orderGraphStreams(cc, id, s, false);
 
         }
     }
 
-    if (MEMCPY_PEER && capture) {
-        if (skip) {
-            openmp_synchronize();
-        } else {
-            *thread_stop[id] += 1;
-        }
-
-        if (id != 0) {
-            s.wait(*external_s[0]);
-        }
-    } else if (cc.GPUid.size() > 0 && PEER_ACCESS) {
+    if (cc.GPUid.size() > 0 && PEER_ACCESS) {
         s.record();
         openmp_synchronize();
         for (uint32_t i = 0; i < cc.GPUid.size(); ++i) {
@@ -2449,7 +2157,7 @@ void LimbPartition::modupMGPU(LimbPartition& aux, const std::vector<uint64_t*>& 
     HIP_CHECK(hipEventDestroy(ev));
 }
 
-void LimbPartition::moddownMGPU(LimbPartition& auxLimbs, bool ntt, bool free_special_limbs, const std::vector<uint64_t*>& bufferSpecial_) {
+void LimbPartition::moddownMGPU(LimbPartition& auxLimbs, bool ntt, bool free_special_limbs, const std::vector<uint64_t*>& bufferSpecial_, const std::vector<Stream*>& external_s) {
     HIP_CHECK(hipSetDevice(device));
     constexpr bool PRINT = false;
     bool SELECT = id == 1;
@@ -2507,12 +2215,13 @@ void LimbPartition::moddownMGPU(LimbPartition& auxLimbs, bool ntt, bool free_spe
         }
         if (!PEER_ACCESS && cc.GPUid.size() > 1) {
             if (MEMCPY_PEER) {
-                for (uint32_t j = 0; j < cc.GPUid.size(); ++j) {
-                    cc.digitStreamForMemcpyPeer[0].at(j).at(id).wait(s);
-
-                }
+                s.record();
                 HipCheckErrorModNoSync;
                 openmp_synchronize();
+
+                for (size_t j = 0; j < cc.GPUid.size(); ++j)
+                    if (j != static_cast<size_t>(id))
+                        cc.digitStreamForMemcpyPeer[0].at(id).at(j).wait_recorded(*external_s[j]);
 
                 for (size_t i = 0; i < cc.splitSpecialMeta.size(); ++i) {
 
@@ -2534,6 +2243,7 @@ void LimbPartition::moddownMGPU(LimbPartition& auxLimbs, bool ntt, bool free_spe
                                         cc.GPUid[i],
                                         sizeof(uint64_t) * cc.N * num_limbs,
                                         stream_.ptr()));
+                                    stream_.record();
 
                                 }
                             }

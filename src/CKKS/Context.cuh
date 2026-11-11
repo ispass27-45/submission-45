@@ -21,7 +21,7 @@ struct Precomputations {
     std::unique_ptr<Global> globals;
     std::map<int, BootstrapPrecomputation> boot;
     std::vector<RNSPoly> auxPoly;
-    std::map<int, RNSPoly> monomialCache;
+    std::map<std::pair<int, int>, RNSPoly> monomialCache;
 #ifdef NCCL
     std::map<int, ncclComm_t*> dev_to_communicator;
 #else

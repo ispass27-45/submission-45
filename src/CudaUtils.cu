@@ -1,10 +1,14 @@
 #include "CudaUtils.cuh"
+#include "Graphs.cuh"
+
+#include <algorithm>
+#include <atomic>
 #include <cassert>
-#include <dlfcn.h>
-#include <mutex>
 #include <cstdio>
+#include <cstring>
 #include <list>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -18,6 +22,7 @@
 
 #include <dirent.h>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <omp.h>
 #include <sched.h>
@@ -26,10 +31,6 @@
 #include <sys/syscall.h>
 #include <unordered_map>
 #include <vector>
-
-namespace FIDESlib::CKKS {
-extern bool GRAPH_CAPTURE;
-}
 
 namespace FIDESlib {
 
@@ -234,116 +235,6 @@ void bindHostToDevices(const std::vector<int>& devs) {
     sched_setaffinity(0, sizeof cpu_set_t{}, &cpus[omp_get_thread_num()]);
 }
 
-namespace {
-
-struct CaptureTree {
-    hipStream_t origin = nullptr;
-    hipEvent_t origin_ev = nullptr;
-    std::unordered_map<hipStream_t, hipStream_t> parent;
-    std::unordered_map<hipStream_t, std::vector<hipStream_t>> children;
-
-    bool in_capture(hipStream_t s) const {
-        return s == origin || parent.count(s);
-    }
-
-    bool reaches(hipStream_t from, hipStream_t to) const {
-        std::vector<hipStream_t> todo{ from };
-        std::unordered_map<hipStream_t, bool> seen;
-        while (!todo.empty()) {
-            hipStream_t s = todo.back();
-            todo.pop_back();
-            if (s == to)
-                return true;
-            if (seen[s])
-                continue;
-            seen[s] = true;
-            auto it = children.find(s);
-            if (it != children.end())
-                todo.insert(todo.end(), it->second.begin(), it->second.end());
-        }
-        return false;
-    }
-
-    void link(hipStream_t waiter, hipStream_t src) {
-        if (waiter == origin)
-            return;
-        auto p = parent.find(src);
-        if (p != parent.end() && p->second == waiter)
-            return;
-        parent[waiter] = src;
-        auto& c = children[src];
-        if (std::find(c.begin(), c.end(), waiter) == c.end())
-            c.push_back(waiter);
-    }
-};
-
-thread_local CaptureTree capture_tree;
-
-void capture_aware_wait(hipStream_t waiter, hipEvent_t ev, hipStream_t src, unsigned int flags) {
-    auto& t = capture_tree;
-    if (t.origin == nullptr || flags != hipEventWaitDefault || !t.in_capture(src)) {
-        HIP_CHECK(hipStreamWaitEvent(waiter, ev, flags));
-        return;
-    }
-    const bool joins_parent = t.parent.count(src) && t.parent.at(src) == waiter;
-    if (waiter != t.origin && !joins_parent && t.reaches(waiter, src)) {
-        HIP_CHECK(hipStreamWaitEvent(t.origin, ev, flags));
-        HIP_CHECK(hipEventRecord(t.origin_ev, t.origin));
-        t.link(waiter, t.origin);
-        HIP_CHECK(hipStreamWaitEvent(waiter, t.origin_ev, flags));
-        return;
-    }
-    t.link(waiter, src);
-    HIP_CHECK(hipStreamWaitEvent(waiter, ev, flags));
-}
-
-}
-
-void stream_capture_begin(hipStream_t origin) {
-    auto& t = capture_tree;
-    t.parent.clear();
-    t.children.clear();
-    t.origin = origin;
-    if (t.origin_ev == nullptr)
-        HIP_CHECK(hipEventCreateWithFlags(&t.origin_ev, hipEventDisableTiming));
-}
-
-void stream_capture_end() {
-    auto& t = capture_tree;
-    t.origin = nullptr;
-    t.parent.clear();
-    t.children.clear();
-}
-
-namespace {
-std::mutex ccl_mu;
-hipEvent_t ccl_last[MAXD] = {};
-}
-
-void ccl_before(hipStream_t s) {
-    int d;
-    HIP_CHECK(hipStreamGetDevice(s, &d));
-    std::lock_guard<std::mutex> g(ccl_mu);
-    if (ccl_last[d]) {
-        HIP_CHECK(hipStreamWaitEvent(s, ccl_last[d], 0));
-        stream_clock_work(s);
-    }
-}
-
-void ccl_after(hipStream_t s) {
-    int d;
-    HIP_CHECK(hipStreamGetDevice(s, &d));
-    std::lock_guard<std::mutex> g(ccl_mu);
-    if (!ccl_last[d]) {
-        int cur;
-        HIP_CHECK(hipGetDevice(&cur));
-        HIP_CHECK(hipSetDevice(d));
-        HIP_CHECK(hipEventCreateWithFlags(&ccl_last[d], hipEventDisableTiming));
-        HIP_CHECK(hipSetDevice(cur));
-    }
-    HIP_CHECK(hipEventRecord(ccl_last[d], s));
-}
-
 void HipHostSync() {
     HIP_CHECK(hipDeviceSynchronize());
 }
@@ -475,9 +366,10 @@ StreamClocks& clocks() {
     return *c;
 }
 
+thread_local int open_captures = 0;
+
 bool skip_redundant_waits() {
-    static const bool on = !CKKS::GRAPH_CAPTURE;
-    return on;
+    return open_captures == 0 && !graphs::building();
 }
 }
 
@@ -486,7 +378,7 @@ void stream_clock_barrier() {
 }
 
 void stream_clock_work(hipStream_t s) {
-    if (s == nullptr || !skip_redundant_waits())
+    if (s == nullptr)
         return;
     auto& c = clocks();
     std::lock_guard<std::mutex> g(c.mu);
@@ -496,7 +388,7 @@ void stream_clock_work(hipStream_t s) {
 }
 
 void stream_clock_forget(hipEvent_t ev) {
-    if (ev == nullptr || !skip_redundant_waits())
+    if (ev == nullptr)
         return;
     auto& c = clocks();
     std::lock_guard<std::mutex> g(c.mu);
@@ -506,13 +398,13 @@ void stream_clock_forget(hipEvent_t ev) {
 namespace {
 
 void clock_record(hipEvent_t ev, hipStream_t s) {
-    if (s == nullptr || !skip_redundant_waits())
+    if (s == nullptr)
         return;
     auto& c = clocks();
     std::lock_guard<std::mutex> g(c.mu);
     const int q = c.idx(s);
     c.use(q);
-    if (c.shared[q])
+    if (!skip_redundant_waits() || c.shared[q])
         c.recorded.erase(ev);
     else
         c.recorded[ev] = c.clock[q];
@@ -563,6 +455,456 @@ bool clock_redundant(hipStream_t waiter, hipStream_t src, hipEvent_t src_ev, boo
 }
 }
 
+void stream_order(hipStream_t waiter, hipStream_t src, hipEvent_t ev, bool recorded) {
+    if (waiter == src || clock_redundant(waiter, src, ev, recorded))
+        return;
+    if (!recorded)
+        stream_record(ev, src);
+    HIP_CHECK(hipStreamWaitEvent(waiter, ev, 0));
+    clock_waited(waiter, ev);
+}
+
+void stream_record(hipEvent_t ev, hipStream_t s) {
+    HIP_CHECK(hipEventRecord(ev, s));
+    clock_record(ev, s);
+}
+
+namespace {
+std::mutex ccl_mu;
+hipEvent_t ccl_last[MAXD] = {};
+}
+
+void ccl_before(hipStream_t s) {
+    int d;
+    HIP_CHECK(hipStreamGetDevice(s, &d));
+    std::lock_guard<std::mutex> g(ccl_mu);
+    if (ccl_last[d]) {
+        HIP_CHECK(hipStreamWaitEvent(s, ccl_last[d], 0));
+        stream_clock_work(s);
+    }
+}
+
+void ccl_after(hipStream_t s) {
+    int d;
+    HIP_CHECK(hipStreamGetDevice(s, &d));
+    std::lock_guard<std::mutex> g(ccl_mu);
+    if (!ccl_last[d]) {
+        int cur;
+        HIP_CHECK(hipGetDevice(&cur));
+        HIP_CHECK(hipSetDevice(d));
+        HIP_CHECK(hipEventCreateWithFlags(&ccl_last[d], hipEventDisableTiming));
+        HIP_CHECK(hipSetDevice(cur));
+    }
+    HIP_CHECK(hipEventRecord(ccl_last[d], s));
+}
+
+namespace {
+std::atomic<uint64_t> capture_epoch{ 0 };
+CaptureSync* active_sync[MAXD] = {};
+thread_local int synced_dev = -1;
+std::atomic<bool> build_synced{ false };
+
+struct Published {
+    Stream* s;
+    uint64_t epoch;
+    uint64_t* flag;
+    uint64_t gen;
+};
+
+thread_local std::vector<Published> published;
+std::atomic<uint64_t> publish_epoch{ 0 };
+std::atomic<uint64_t> sync_gens{ 0 };
+
+bool synced() {
+    return synced_dev >= 0 || build_synced.load(std::memory_order_relaxed);
+}
+
+struct CaptureTree {
+    hipStream_t origin = nullptr;
+    hipEvent_t origin_ev = nullptr;
+    std::unordered_map<hipStream_t, hipStream_t> parent;
+    std::unordered_map<hipStream_t, std::vector<hipStream_t>> children;
+
+    bool in_capture(hipStream_t s) const {
+        return s == origin || parent.count(s);
+    }
+
+    bool reaches(hipStream_t from, hipStream_t to) const {
+        std::vector<hipStream_t> todo{ from };
+        std::unordered_map<hipStream_t, bool> seen;
+        while (!todo.empty()) {
+            hipStream_t s = todo.back();
+            todo.pop_back();
+            if (s == to)
+                return true;
+            if (seen[s])
+                continue;
+            seen[s] = true;
+            auto it = children.find(s);
+            if (it != children.end())
+                todo.insert(todo.end(), it->second.begin(), it->second.end());
+        }
+        return false;
+    }
+
+    void link(hipStream_t waiter, hipStream_t src) {
+        if (waiter == origin)
+            return;
+        auto p = parent.find(src);
+        if (p != parent.end() && p->second == waiter)
+            return;
+        parent[waiter] = src;
+        auto& c = children[src];
+        if (std::find(c.begin(), c.end(), waiter) == c.end())
+            c.push_back(waiter);
+    }
+};
+
+thread_local CaptureTree capture_tree;
+
+struct Notified {
+    hipStream_t s;
+    hipEvent_t ev;
+    uint64_t seq;
+};
+thread_local std::vector<Notified> notified;
+thread_local uint64_t notify_seq = 0;
+thread_local std::unordered_map<hipStream_t, uint64_t> poll_covered;
+thread_local std::unordered_map<hipStream_t, hipEvent_t> notify_ev;
+
+void capture_aware_wait(hipStream_t waiter, hipEvent_t ev, hipStream_t src, unsigned int flags) {
+    auto& t = capture_tree;
+    if (t.origin == nullptr || flags != hipEventWaitDefault || !t.in_capture(src)) {
+        HIP_CHECK(hipStreamWaitEvent(waiter, ev, flags));
+        return;
+    }
+    const bool joins_parent = t.parent.count(src) && t.parent.at(src) == waiter;
+    if (waiter != t.origin && !joins_parent && t.reaches(waiter, src)) {
+        HIP_CHECK(hipStreamWaitEvent(t.origin, ev, flags));
+        HIP_CHECK(hipEventRecord(t.origin_ev, t.origin));
+        t.link(waiter, t.origin);
+        HIP_CHECK(hipStreamWaitEvent(waiter, t.origin_ev, flags));
+        return;
+    }
+    t.link(waiter, src);
+    HIP_CHECK(hipStreamWaitEvent(waiter, ev, flags));
+}
+}
+
+namespace {
+thread_local std::unordered_map<hipEvent_t, hipStream_t> capture_records;
+}
+
+void capture_note_record(hipEvent_t ev, hipStream_t s) {
+    if (capture_tree.origin)
+        capture_records[ev] = s;
+}
+
+void capture_note_wait(hipStream_t waiter, hipEvent_t ev, unsigned int flags) {
+    auto& t = capture_tree;
+    if (!t.origin || flags != hipEventWaitDefault)
+        return;
+    auto it = capture_records.find(ev);
+    if (it != capture_records.end() && it->second != waiter && t.in_capture(it->second))
+        t.link(waiter, it->second);
+}
+
+void stream_capture_begin(hipStream_t origin) {
+    ++open_captures;
+    capture_epoch.fetch_add(1, std::memory_order_relaxed);
+    auto& t = capture_tree;
+    t.parent.clear();
+    t.children.clear();
+    notified.clear();
+    poll_covered.clear();
+    capture_records.clear();
+    t.origin = origin;
+    if (t.origin_ev == nullptr)
+        HIP_CHECK(hipEventCreateWithFlags(&t.origin_ev, hipEventDisableTiming));
+}
+
+void stream_capture_end() {
+    if (synced_dev >= 0)
+        active_sync[synced_dev] = nullptr;
+    synced_dev = -1;
+    published.clear();
+    --open_captures;
+    capture_epoch.fetch_add(1, std::memory_order_relaxed);
+    auto& t = capture_tree;
+    t.origin = nullptr;
+    t.parent.clear();
+    t.children.clear();
+    notified.clear();
+    poll_covered.clear();
+    capture_records.clear();
+}
+
+uint64_t stream_capture_epoch() {
+    return capture_epoch.load(std::memory_order_relaxed);
+}
+
+void stream_epoch_advance() {
+    capture_epoch.fetch_add(1, std::memory_order_relaxed);
+}
+
+namespace {
+constexpr int SYNC_SLOTS = 1 << 14;
+
+__global__ void sync_bump_(uint64_t* replay) {
+    __hip_atomic_store(replay, *replay + 1, __ATOMIC_RELEASE, __HIP_MEMORY_SCOPE_SYSTEM);
+}
+
+__global__ void sync_notify_(uint64_t* flag, const uint64_t* replay) {
+    __threadfence_system();
+    __hip_atomic_store(flag, __hip_atomic_load(replay, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_SYSTEM), __ATOMIC_RELEASE, __HIP_MEMORY_SCOPE_SYSTEM);
+}
+
+__global__ void sync_poll_(const uint64_t* flag, const uint64_t* replay) {
+    const uint64_t want = __hip_atomic_load(replay, __ATOMIC_RELAXED, __HIP_MEMORY_SCOPE_SYSTEM);
+    while (__hip_atomic_load(flag, __ATOMIC_ACQUIRE, __HIP_MEMORY_SCOPE_SYSTEM) < want)
+        __builtin_amdgcn_s_sleep(2);
+}
+
+struct SyncNodes {
+    std::mutex mu;
+    std::vector<hipGraphNode_t> seq;
+};
+SyncNodes sync_nodes[MAXD];
+
+hipGraphNode_t last_captured(hipStream_t s) {
+    hipStreamCaptureStatus status;
+    const hipGraphNode_t* deps = nullptr;
+    size_t n = 0;
+    HIP_CHECK(hipStreamGetCaptureInfo_v2(s, &status, nullptr, nullptr, &deps, &n));
+    return status == hipStreamCaptureStatusActive && n == 1 ? deps[0] : nullptr;
+}
+
+int device_of(Stream& s) {
+    if (s.dev < 0)
+        HIP_CHECK(hipStreamGetDevice(s.handle(), &s.dev));
+    return s.dev;
+}
+
+uint64_t* notify(Stream& s, CaptureSync& sy) {
+    const int k = sy.next.fetch_add(1, std::memory_order_relaxed);
+    if (k >= SYNC_SLOTS)
+        throw std::runtime_error("CaptureSync: out of flags");
+    uint64_t* flag = sy.mem + k;
+    int cur;
+    HIP_CHECK(hipGetDevice(&cur));
+    HIP_CHECK(hipSetDevice(device_of(s)));
+    if (graphs::building())
+        graphs::syncKernel(false);
+    {
+
+        std::lock_guard<std::mutex> lock(sync_nodes[device_of(s)].mu);
+        sync_notify_<<<1, 1, 0, s.handle()>>>(flag, sy.mem);
+        if (!graphs::building())
+            if (hipGraphNode_t node = last_captured(s.handle()))
+                sync_nodes[device_of(s)].seq.push_back(node);
+    }
+    if (!graphs::building() && capture_tree.origin && device_of(s) == synced_dev) {
+        hipEvent_t& ev = notify_ev[s.handle()];
+        if (!ev) {
+            hipStreamCaptureMode mode = hipStreamCaptureModeRelaxed;
+            HIP_CHECK(hipThreadExchangeStreamCaptureMode(&mode));
+            HIP_CHECK(hipEventCreateWithFlags(&ev, hipEventDisableTiming));
+            HIP_CHECK(hipThreadExchangeStreamCaptureMode(&mode));
+        }
+        HIP_CHECK(hipEventRecord(ev, s.handle()));
+        auto it = std::find_if(notified.begin(), notified.end(), [&](const Notified& n) { return n.s == s.handle(); });
+        if (it == notified.end())
+            notified.push_back({ s.handle(), ev, ++notify_seq });
+        else
+            it->seq = ++notify_seq;
+    }
+    HIP_CHECK(hipSetDevice(cur));
+    return flag;
+}
+
+void publish(Stream& s) {
+    CaptureSync* sy = active_sync[device_of(s)];
+    const uint64_t epoch = publish_epoch.load(std::memory_order_relaxed);
+    if (build_synced.load(std::memory_order_relaxed))
+        published.push_back({ &s, epoch, nullptr, 0 });
+    else
+        published.push_back({ &s, epoch, notify(s, *sy), sy->gen });
+}
+
+bool sync_wait(Stream& waiter, Stream& src) {
+    if (!synced())
+        return false;
+    CaptureSync* wy = active_sync[device_of(waiter)];
+    if (!wy || device_of(src) == device_of(waiter))
+        return false;
+    CaptureSync* sy = active_sync[device_of(src)];
+    if (!sy)
+        throw std::runtime_error("multi-GPU capture: wait on a device that is not capturing");
+
+    if (src.snap_gen != sy->gen)
+        throw std::runtime_error("multi-GPU capture: wait on a stream its device did not record");
+    if (graphs::building())
+        graphs::syncKernel(true);
+    else if (capture_tree.origin) {
+        uint64_t& covered = poll_covered[waiter.handle()];
+        for (const Notified& n : notified)
+            if (n.seq > covered && n.s != waiter.handle())
+                capture_aware_wait(waiter.handle(), n.ev, n.s, hipEventWaitDefault);
+        covered = notify_seq;
+    }
+    {
+        std::lock_guard<std::mutex> lock(sync_nodes[device_of(waiter)].mu);
+        sync_poll_<<<1, 1, 0, waiter.handle()>>>(src.snap, wy->mem);
+        if (!graphs::building())
+            if (hipGraphNode_t node = last_captured(waiter.handle()))
+                sync_nodes[device_of(waiter)].seq.push_back(node);
+    }
+    waiter.updated = false;
+    return true;
+}
+}
+
+void stream_capture_sync(CaptureSync& sync, hipStream_t origin) {
+    int d;
+    HIP_CHECK(hipStreamGetDevice(origin, &d));
+    if (!sync.mem) {
+        hipStreamCaptureMode mode = hipStreamCaptureModeRelaxed;
+        HIP_CHECK(hipThreadExchangeStreamCaptureMode(&mode));
+        HIP_CHECK(hipHostMalloc(&sync.mem, SYNC_SLOTS * sizeof(uint64_t), hipHostMallocCoherent));
+        HIP_CHECK(hipThreadExchangeStreamCaptureMode(&mode));
+        std::memset(sync.mem, 0, SYNC_SLOTS * sizeof(uint64_t));
+    }
+    sync.next = 1;
+    sync.gen = ++sync_gens;
+    active_sync[d] = &sync;
+    synced_dev = d;
+    {
+        std::lock_guard<std::mutex> lock(sync_nodes[d].mu);
+        sync_nodes[d].seq.clear();
+    }
+    sync_bump_<<<1, 1, 0, origin>>>(sync.mem);
+}
+
+int chain_sync_nodes(hipGraph_t graph, const std::vector<hipGraphNode_t>& seq) {
+    int added = 0;
+    std::vector<hipGraphNode_t> deps;
+    for (size_t k = 1; k < seq.size(); ++k) {
+        size_t n = 0;
+        HIP_CHECK(hipGraphNodeGetDependencies(seq[k], nullptr, &n));
+        deps.resize(n);
+        if (n)
+            HIP_CHECK(hipGraphNodeGetDependencies(seq[k], deps.data(), &n));
+        if (std::find(deps.begin(), deps.end(), seq[k - 1]) != deps.end())
+            continue;
+        HIP_CHECK(hipGraphAddDependencies(graph, &seq[k - 1], &seq[k], 1));
+        ++added;
+    }
+    return added;
+}
+
+int chain_graph(hipGraph_t graph) {
+    size_t n = 0;
+    HIP_CHECK(hipGraphGetNodes(graph, nullptr, &n));
+    std::vector<hipGraphNode_t> nodes(n);
+    HIP_CHECK(hipGraphGetNodes(graph, nodes.data(), &n));
+
+    std::map<hipGraphNode_t, size_t> at;
+    for (size_t k = 0; k < n; ++k)
+        at[nodes[k]] = k;
+    std::vector<hipGraphNode_t> deps;
+    for (size_t k = 0; k < n; ++k) {
+        size_t m = 0;
+        HIP_CHECK(hipGraphNodeGetDependencies(nodes[k], nullptr, &m));
+        deps.resize(m);
+        if (m)
+            HIP_CHECK(hipGraphNodeGetDependencies(nodes[k], deps.data(), &m));
+        for (auto d : deps)
+            if (at.at(d) >= k)
+                return -1;
+    }
+    return chain_sync_nodes(graph, nodes);
+}
+
+int stream_capture_order_syncs(hipGraph_t graph) {
+    if (synced_dev < 0)
+        return 0;
+    SyncNodes& sn = sync_nodes[synced_dev];
+    std::lock_guard<std::mutex> lock(sn.mu);
+    const int added = chain_sync_nodes(graph, sn.seq);
+    sn.seq.clear();
+    return added;
+}
+
+void stream_publish_snapshot() {
+    std::vector<Stream*> done;
+    for (const Published& p : published) {
+        if (p.epoch != publish_epoch.load(std::memory_order_relaxed))
+            continue;
+        if (p.flag) {
+            p.s->snap = p.flag;
+            p.s->snap_gen = p.gen;
+            continue;
+        }
+        CaptureSync* sy = active_sync[device_of(*p.s)];
+        if (!sy || std::find(done.begin(), done.end(), p.s) != done.end())
+            continue;
+        done.push_back(p.s);
+        p.s->snap = notify(*p.s, *sy);
+        p.s->snap_gen = sy->gen;
+    }
+    published.clear();
+}
+
+void stream_build_sync(std::vector<CaptureSync>& syncs, const std::vector<int>& devices) {
+    for (size_t i = 0; i < devices.size(); ++i) {
+        CaptureSync& sy = syncs[i];
+        if (!sy.mem) {
+            HIP_CHECK(hipHostMalloc(&sy.mem, SYNC_SLOTS * sizeof(uint64_t), hipHostMallocCoherent));
+            std::memset(sy.mem, 0, SYNC_SLOTS * sizeof(uint64_t));
+        }
+        sy.next = 1;
+        sy.gen = ++sync_gens;
+        active_sync[devices[i]] = &sy;
+    }
+    build_synced = true;
+}
+
+void stream_build_sync_end(const std::vector<int>& devices) {
+    build_synced = false;
+    for (int d : devices)
+        active_sync[d] = nullptr;
+    publish_epoch.fetch_add(1, std::memory_order_relaxed);
+}
+
+void stream_sync_bump(CaptureSync& sync) {
+    sync_bump_<<<1, 1, 0, nullptr>>>(sync.mem);
+}
+
+void stream_capture_join() {
+    auto& t = capture_tree;
+    if (synced_dev < 0 || !t.origin)
+        return;
+    static thread_local std::vector<hipEvent_t> evs;
+    size_t k = 0;
+    for (auto& [st, p] : t.parent) {
+        if (k == evs.size()) {
+            hipStreamCaptureMode mode = hipStreamCaptureModeRelaxed;
+            HIP_CHECK(hipThreadExchangeStreamCaptureMode(&mode));
+            HIP_CHECK(hipEventCreateWithFlags(&evs.emplace_back(), hipEventDisableTiming));
+            HIP_CHECK(hipThreadExchangeStreamCaptureMode(&mode));
+        }
+        HIP_CHECK(hipEventRecord(evs[k], st));
+        HIP_CHECK(hipStreamWaitEvent(t.origin, evs[k], 0));
+        ++k;
+    }
+}
+
+void free_capture_sync(CaptureSync& sync) {
+    if (sync.mem)
+        HIP_CHECK(hipHostFree(sync.mem));
+    sync.mem = nullptr;
+}
+
 void Stream::record(bool external) {
 
     HipCheckErrorModNoSync;
@@ -570,8 +912,11 @@ void Stream::record(bool external) {
 
     assert(ptr_ != nullptr);
     assert(ev != nullptr);
+    if (synced() && active_sync[device_of(*this)])
+        publish(*this);
     HIP_CHECK(hipEventRecordWithFlags(ev, ptr_, external ? hipEventRecordExternal : hipEventRecordDefault));
     updated = true;
+    ev_epoch = stream_capture_epoch();
     clock_record(ev, ptr_);
 #endif
 }
@@ -581,6 +926,8 @@ void Stream::wait_recorded(const Stream& s) {
         return;
 #if !DISABLE_STREAMS
 
+    if (sync_wait(*this, const_cast<Stream&>(s)))
+        return;
     if (clock_redundant(ptr_, s.ptr_, s.ev, true))
         return;
     capture_aware_wait(ptr_, s.ev, s.ptr_, hipEventWaitDefault);
@@ -601,6 +948,10 @@ void Stream::wait(Stream& s, bool external) {
     }
 
     assert(s.ev != nullptr);
+    if (sync_wait(*this, s))
+        return;
+    if (s.updated && s.ev_epoch != stream_capture_epoch())
+        s.updated = false;
     if (s.updated && clock_stale(s.ev, s.ptr_))
         s.updated = false;
     if (!external && clock_redundant(ptr_, s.ptr_, s.ev, s.updated))
@@ -608,8 +959,11 @@ void Stream::wait(Stream& s, bool external) {
     if (!s.updated) {
         assert(!external);
         HipCheckErrorModNoSync;
+        if (synced() && active_sync[device_of(s)])
+            publish(s);
         HIP_CHECK(hipEventRecordWithFlags(s.ev, s.ptr_, hipEventRecordDefault));
         s.updated = true;
+        s.ev_epoch = stream_capture_epoch();
         clock_record(s.ev, s.ptr_);
         HipCheckErrorModNoSync;
     }
@@ -632,6 +986,12 @@ void Stream::wait(hipStream_t s) {
     }
     assert(ptr_ != nullptr);
     assert(ev != nullptr);
+    if (synced()) {
+        int d;
+        HIP_CHECK(hipStreamGetDevice(s, &d));
+        if (d != device_of(*this))
+            throw std::runtime_error("multi-GPU capture: wait on another device's raw stream");
+    }
     HipCheckErrorModNoSync;
     HIP_CHECK(hipEventRecordWithFlags(ev, s, hipEventRecordDefault));
     stream_clock_forget(ev);
@@ -769,6 +1129,8 @@ FIDESlib::Stream s[MAXG];
 #define MEMPOOL true
 
 void* GPUmalloc(int id, int bytes, hipStream_t stream, bool cache) {
+    if (graphs::building())
+        return graphs::alloc(bytes, stream);
     void* ptr = nullptr;
 
     uint64_t MBs = 1024;
@@ -876,6 +1238,11 @@ static hipEvent_t null_barrier_event(int id) {
 }
 
 void GPUfree(void* ptr, int id, int bytes, hipStream_t stream, bool cache) {
+    if (graphs::building()) {
+        graphs::free(ptr, bytes, stream);
+        return;
+    }
+
     if (bytes < 64 * 1024) {
         int next_pow2 = 1024;
         while (next_pow2 < bytes) {
@@ -932,70 +1299,3 @@ int GetTargetThreads(int id) {
     return GPUprop[id].multiProcessorCount * GPUprop[id].maxThreadsPerMultiProcessor;
 }
 }
-#ifdef NCCL
-
-namespace {
-template <typename F> F real(const char* name) {
-    return reinterpret_cast<F>(dlsym(RTLD_NEXT, name));
-}
-
-thread_local int ccl_depth = 0;
-thread_local std::vector<hipStream_t> ccl_eager;
-
-hipStream_t ccl_call(hipStream_t s) {
-    hipStreamCaptureStatus st;
-    HIP_CHECK(hipStreamIsCapturing(s, &st));
-    if (st == hipStreamCaptureStatusNone) {
-        FIDESlib::ccl_before(s);
-        ccl_eager.push_back(s);
-    }
-    return s;
-}
-
-void ccl_end() {
-    if (ccl_depth || ccl_eager.empty())
-        return;
-    FIDESlib::ccl_after(ccl_eager[0]);
-    ccl_eager.clear();
-}
-}
-
-extern "C" {
-ncclResult_t ncclGroupStart() {
-    static auto fn = real<ncclResult_t (*)()>("ncclGroupStart");
-    ++ccl_depth;
-    return fn();
-}
-
-ncclResult_t ncclGroupEnd() {
-    static auto fn = real<ncclResult_t (*)()>("ncclGroupEnd");
-    const ncclResult_t r = fn();
-    if (ccl_depth) {
-        --ccl_depth;
-        ccl_end();
-    }
-    return r;
-}
-
-ncclResult_t ncclBroadcast(const void* send, void* recv, size_t count, ncclDataType_t type, int root, ncclComm_t comm, hipStream_t s) {
-    static auto fn = real<ncclResult_t (*)(const void*, void*, size_t, ncclDataType_t, int, ncclComm_t, hipStream_t)>("ncclBroadcast");
-    const ncclResult_t r = fn(send, recv, count, type, root, comm, ccl_call(s));
-    ccl_end();
-    return r;
-}
-
-ncclResult_t ncclSend(const void* send, size_t count, ncclDataType_t type, int peer, ncclComm_t comm, hipStream_t s) {
-    static auto fn = real<ncclResult_t (*)(const void*, size_t, ncclDataType_t, int, ncclComm_t, hipStream_t)>("ncclSend");
-    const ncclResult_t r = fn(send, count, type, peer, comm, ccl_call(s));
-    ccl_end();
-    return r;
-}
-
-ncclResult_t ncclRecv(void* recv, size_t count, ncclDataType_t type, int peer, ncclComm_t comm, hipStream_t s) {
-    static auto fn = real<ncclResult_t (*)(void*, size_t, ncclDataType_t, int, ncclComm_t, hipStream_t)>("ncclRecv");
-    const ncclResult_t r = fn(recv, count, type, peer, comm, ccl_call(s));
-    ccl_end();
-    return r;
-}
-}
-#endif

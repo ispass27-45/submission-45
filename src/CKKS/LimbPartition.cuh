@@ -235,7 +235,7 @@ class LimbPartition {
     void rotateModupDotKSK(LimbPartition& c1, LimbPartition& c0, const LimbPartition& ksk_a, const LimbPartition& ksk_b);
     void squareModupDotKSK(LimbPartition& c1, LimbPartition& c0, const LimbPartition& ksk_a, const LimbPartition& ksk_b);
     void rescaleMGPU(int slots);
-    void moddownMGPU(LimbPartition& auxLimbs, bool ntt, bool free_special_limbs, const std::vector<uint64_t*>& bufferSpecial_);
+    void moddownMGPU(LimbPartition& auxLimbs, bool ntt, bool free_special_limbs, const std::vector<uint64_t*>& bufferSpecial_, const std::vector<Stream*>& external_s);
     void generatePartialSpecialLimb(int slots);
     void dotProductPt(LimbPartition& c1,
         const std::vector<const LimbPartition*>& c0s,
@@ -315,6 +315,5 @@ class LimbPartition {
 
 void dropMGPUGraphs(const Parameters& param, const std::vector<int>& GPUid);
 
-bool keySwitchCapture(size_t gpus);
 }
 #endif

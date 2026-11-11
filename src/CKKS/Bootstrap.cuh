@@ -23,6 +23,8 @@ void BootstrapStCFirst(Ciphertext& ctxt,
     const bool prescaled,
     const uint32_t numIterations,
     const uint32_t precision);
+
+void dropBootstrapGraphs(const ContextData* cc);
 double GetPreScaleFactor(Context& cc, int slots);
 void ModRaise(Ciphertext& ctxt, const int slots, const uint32_t correction, const bool prescaled = false, bool sparse_encaps = false);
 }

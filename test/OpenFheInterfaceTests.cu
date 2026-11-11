@@ -829,6 +829,134 @@ TEST_P(OpenFHEInterfaceTest, Mult) {
     }
 }
 
+TEST_P(OpenFHEInterfaceTest, MultRepeat) {
+    cc->Enable(lbcrypto::PKE);
+    cc->Enable(lbcrypto::KEYSWITCH);
+    cc->Enable(lbcrypto::LEVELEDSHE);
+    cc->EvalMultKeyGen(keys.secretKey);
+
+    std::vector<double> x1 = { 0.25, 0.5, 0.75, 1.0, 2.0, 3.0, 4.0, 5.0 };
+    lbcrypto::Plaintext ptxt1 = cc->MakeCKKSPackedPlaintext(x1, 1, 0);
+    lbcrypto::Plaintext ptxt3 = cc->MakeCKKSPackedPlaintext(std::vector<double>{ 0.0 });
+    auto c1 = cc->Encrypt(keys.publicKey, ptxt1);
+    auto c2 = cc->Encrypt(keys.publicKey, ptxt1);
+    auto c3 = cc->Encrypt(keys.publicKey, ptxt3);
+    auto cMult = cc->EvalMult(c1, c2);
+
+    FIDESlib::CKKS::RawParams raw_param = FIDESlib::CKKS::GetRawParams(cc);
+    FIDESlib::CKKS::Context& cc_ = GPUcc;
+    cc_ = CKKS::GenCryptoContextGPU(fideslibParams.adaptTo(raw_param), devices);
+    {
+        FIDESlib::CKKS::KeySwitchingKey kskEval(cc_);
+        FIDESlib::CKKS::RawKeySwitchKey rawKskEval = FIDESlib::CKKS::GetEvalKeySwitchKey(keys);
+        kskEval.Initialize(rawKskEval);
+        cc_->AddEvalKey(std::move(kskEval));
+    }
+    FIDESlib::CKKS::Ciphertext GPUct1_(cc_, FIDESlib::CKKS::GetRawCipherText(cc, c1));
+    FIDESlib::CKKS::Ciphertext GPUct2_(cc_, FIDESlib::CKKS::GetRawCipherText(cc, c2));
+    {
+        FIDESlib::CKKS::Ciphertext GPUct1(cc_, FIDESlib::CKKS::GetRawCipherText(cc, c1));
+        for (int rep = 0; rep < 5; ++rep)
+            GPUct1.mult(GPUct2_, false);
+        HipCheckErrorMod;
+    }
+
+    for (int rep = 0; rep < 3; ++rep) {
+        FIDESlib::CKKS::Ciphertext GPUct1(cc_);
+        GPUct1.copy(GPUct1_);
+        GPUct1.mult(GPUct2_, false);
+
+        FIDESlib::CKKS::RawCipherText raw_res;
+        GPUct1.store(raw_res);
+        auto cResGPU(c3);
+        GetOpenFHECipherText(cResGPU, raw_res);
+        ASSERT_EQ_CIPHERTEXT(cMult, cResGPU);
+    }
+}
+
+__global__ void spin_(int n) {
+    for (int i = 0; i < n; ++i)
+        __builtin_amdgcn_s_sleep(127);
+}
+
+TEST_P(OpenFHEInterfaceTest, OpsOrderOperands) {
+    cc->Enable(lbcrypto::PKE);
+    cc->Enable(lbcrypto::KEYSWITCH);
+    cc->Enable(lbcrypto::LEVELEDSHE);
+    cc->EvalMultKeyGen(keys.secretKey);
+    cc->EvalRotateKeyGen(keys.secretKey, { 1 });
+
+    std::vector<double> x = { 0.25, 0.5, 0.75, 1.0, 2.0, 3.0, 4.0, 5.0 };
+    lbcrypto::Plaintext ptxt = cc->MakeCKKSPackedPlaintext(x, 1, 0);
+    auto c1 = cc->Encrypt(keys.publicKey, ptxt);
+    auto c2 = cc->Encrypt(keys.publicKey, ptxt);
+    auto cMult = cc->EvalMult(c1, c2);
+    auto cSquare = cc->EvalMult(c1, c1);
+    auto cRotate = cc->EvalRotate(c1, 1);
+
+    FIDESlib::CKKS::RawParams raw_param = FIDESlib::CKKS::GetRawParams(cc);
+    FIDESlib::CKKS::Context& cc_ = GPUcc;
+    cc_ = CKKS::GenCryptoContextGPU(fideslibParams.adaptTo(raw_param), devices);
+    FIDESlib::CKKS::ContextData& GPUcc = *cc_;
+    {
+        FIDESlib::CKKS::KeySwitchingKey kskEval(cc_);
+        FIDESlib::CKKS::RawKeySwitchKey raw = FIDESlib::CKKS::GetEvalKeySwitchKey(keys);
+        kskEval.Initialize(raw);
+        GPUcc.AddEvalKey(std::move(kskEval));
+    }
+    {
+        FIDESlib::CKKS::KeySwitchingKey kskRot(cc_);
+        FIDESlib::CKKS::RawKeySwitchKey raw = FIDESlib::CKKS::GetRotationKeySwitchKey(keys, 1, cc);
+        kskRot.Initialize(raw);
+        GPUcc.AddRotationKey(1, std::move(kskRot));
+    }
+    FIDESlib::CKKS::RawCipherText raw1 = FIDESlib::CKKS::GetRawCipherText(cc, c1);
+    FIDESlib::CKKS::RawCipherText raw2 = FIDESlib::CKKS::GetRawCipherText(cc, c2);
+
+    using CT = FIDESlib::CKKS::Ciphertext;
+    using Pick = std::function<std::vector<FIDESlib::CKKS::RNSPoly*>(CT&, CT&)>;
+    auto check = [&](const char* name, const std::function<void(CT&, CT&)>& op, const Pick& hold, const Pick& busy, decltype(c1)& expect) {
+        SCOPED_TRACE(name);
+        for (int round = 0; round < 3; ++round) {
+            CT a(cc_, raw1);
+            CT b(cc_, raw2);
+            HIP_CHECK(hipDeviceSynchronize());
+            int dev;
+            HIP_CHECK(hipGetDevice(&dev));
+            for (auto* p : hold(a, b))
+                for (auto& part : p->GPU) {
+                    HIP_CHECK(hipSetDevice(part.device));
+                    spin_<<<1, 1, 0, part.s.ptr()>>>(20000);
+                    HIP_CHECK(hipGetLastError());
+                }
+            HIP_CHECK(hipSetDevice(dev));
+            op(a, b);
+            if (round > 0)
+                for (auto* p : busy(a, b))
+                    for (auto& part : p->GPU)
+                        ASSERT_EQ(hipStreamQuery(part.s.handle()), hipErrorNotReady);
+            HIP_CHECK(hipDeviceSynchronize());
+
+            FIDESlib::CKKS::RawCipherText raw_res;
+            a.store(raw_res);
+            auto cResGPU(expect);
+            GetOpenFHECipherText(cResGPU, raw_res);
+            HipCheckErrorMod;
+            ASSERT_EQ_CIPHERTEXT(expect, cResGPU);
+        }
+    };
+    const Pick aBoth = [](CT& a, CT&) { return std::vector<FIDESlib::CKKS::RNSPoly*>{ &a.c0, &a.c1 }; };
+    const Pick bBoth = [](CT&, CT& b) { return std::vector<FIDESlib::CKKS::RNSPoly*>{ &b.c0, &b.c1 }; };
+    const Pick a0 = [](CT& a, CT&) { return std::vector<FIDESlib::CKKS::RNSPoly*>{ &a.c0 }; };
+    const Pick a1 = [](CT& a, CT&) { return std::vector<FIDESlib::CKKS::RNSPoly*>{ &a.c1 }; };
+
+    check("mult, b after", [](CT& a, CT& b) { a.mult(b, false); }, aBoth, bBoth, cMult);
+    check("mult, a after", [](CT& a, CT& b) { a.mult(b, false); }, bBoth, aBoth, cMult);
+    check("mult by itself", [](CT& a, CT&) { a.mult(a, false); }, a0, a1, cSquare);
+    check("square", [](CT& a, CT&) { a.square(false); }, a0, a1, cSquare);
+    check("rotate", [](CT& a, CT&) { a.rotate(1, true); }, a0, a1, cRotate);
+}
+
 TEST_P(OpenFHEInterfaceTest, Square) {
 
     cc->Enable(lbcrypto::PKE);

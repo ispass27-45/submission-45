@@ -1,6 +1,7 @@
 #include "CKKS/Ciphertext.cuh"
 #include "CKKS/Context.cuh"
 #include "CKKS/KeySwitchingKey.cuh"
+#include "CKKS/OpGraphs.cuh"
 #include "CKKS/Plaintext.cuh"
 #include "LimbUtils.cuh"
 #include <complex>
@@ -699,6 +700,8 @@ RNSPoly& MGPUkeySwitchCore(RNSPoly& in, const KeySwitchingKey& kskEval, const bo
 void Ciphertext::mult(const Ciphertext& b, bool rescale, const bool moddown) {
     HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
+    if (moddown && opGraph(*this, &b, { OPS::MULT, rescale }, [rescale](Ciphertext& x, const Ciphertext* y) { x.mult(*y, rescale); }))
+        return;
     assert(keyID == b.keyID);
 
     if (keyID.empty())
@@ -902,6 +905,8 @@ void Ciphertext::extend(bool init) {
 void Ciphertext::rotate(const int index__, const bool moddown) {
     HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
+    if (moddown && opGraph(*this, nullptr, { OPS::ROTATE, index__ }, [index__](Ciphertext& x, const Ciphertext*) { x.rotate(index__, true); }))
+        return;
     op_count[OPS::ROTATE]++;
     int index = normalyzeIndex(index__);
 
@@ -2396,7 +2401,9 @@ void Ciphertext::multMonomial(  int power) {
     HipNvtxRange r(sc::current().function_name());
     CKKS::SetCurrentContext(cc_);
 
-    if (!cc.precom.monomialCache.contains(power) || cc.precom.monomialCache.find(power)->second.getLevel() != this->getLevel()) {
+    const std::pair<int, int> key{ power, getLevel() };
+    if (!cc.precom.monomialCache.contains(key)) {
+        graphs::Lazy lazy;
 
         RNSPoly monomial(cc.getAuxilarPoly());
         monomial.grow(c0.getLevel());
@@ -2445,12 +2452,11 @@ void Ciphertext::multMonomial(  int power) {
         monomial.NTT(cc.batch, true);
 
         monomial.onSizeChanged = [] { HipNvtxLifetimeRefresh(ContextData::loc); };
-        cc.precom.monomialCache.erase(power);
-        cc.precom.monomialCache.emplace(power, std::move(monomial));
+        cc.precom.monomialCache.emplace(key, std::move(monomial));
         HipNvtxLifetimeRefresh(ContextData::loc);
     }
 
-    RNSPoly& monomial = cc.precom.monomialCache.find(power)->second;
+    RNSPoly& monomial = cc.precom.monomialCache.find(key)->second;
 
     c0.multElement(monomial, cc.N / 2);
     c1.multElement(monomial, cc.N / 2);
