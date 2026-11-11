@@ -67,9 +67,9 @@ ModDown2(void** __restrict__ a, const __grid_constant__ int n, void** __restrict
             }
 
             if (!ISU64(primeid)) {
-                ((uint32_t*)a[j])[idx] = (uint32_t)modreduce<ALGO_NATIVE>(res, primeid);
+                ((uint32_t*)a[j])[idx] = (uint32_t)modreduce<ALGO_SHOUP>(res, primeid);
             } else {
-                ((uint64_t*)a[j])[idx] = (uint64_t)modreduce<ALGO_NATIVE>(res, primeid);
+                ((uint64_t*)a[j])[idx] = (uint64_t)modreduce<ALGO_SHOUP>(res, primeid);
             }
         } else {
             uint64_t res = 0;
@@ -160,7 +160,7 @@ ExactModDown2(void** __restrict__ a, const __grid_constant__ int n, void** __res
         for (int i = 0; i < C_.K; ++i)
             res = res + (__uint128_t)buff[i * blockDim.x + tid] * G_->ModDown_matrix[MODDOWN_MATRIX(i, primeid)];
 
-        uint64_t cur = modreduce<ALGO_NATIVE>(res, primeid);
+        uint64_t cur = modreduce<ALGO_SHOUP>(res, primeid);
         cur = modsub(cur, G_->ExactModDown_alphaP[alpha * MAXP + primeid], primeid);
         if (!ISU64(primeid)) {
             ((uint32_t*)a[j])[idx] = (uint32_t)cur;
@@ -233,7 +233,7 @@ ExactModUpConv(void** __restrict__ a, const int __grid_constant__ n, void** __re
                 res = res + (__uint128_t)buff[i_ * blockDim.x + tid] *
                                 G_->DecompAndModUp_matrix[MODUPIDX_MATRIX(n - 1, d, primeid, primeid_j)];
             }
-            uint64_t cur = modreduce<ALGO_NATIVE>(res, primeid_j);
+            uint64_t cur = modreduce<ALGO_SHOUP>(res, primeid_j);
             cur          = modsub(cur, G_->ExactModUp_alphaQ[alpha * MAXP + primeid_j], primeid_j);
             if (!ISU64(primeid_j)) {
                 ((uint32_t*)b[j_])[idx] = (uint32_t)cur;
@@ -346,9 +346,9 @@ ModDown3(void** __restrict__ a, const __grid_constant__ int n, void** __restrict
 
         assert(a[j_] != nullptr);
         if (!ISU64(primeid)) {
-            ((uint32_t*)a[j_])[idx] = (uint32_t)modreduce<ALGO_NATIVE>(resx, primeid);
+            ((uint32_t*)a[j_])[idx] = (uint32_t)modreduce<ALGO_SHOUP>(resx, primeid);
         } else {
-            ulonglong2 res = { modreduce<ALGO_NATIVE>(resx, primeid), modreduce<ALGO_NATIVE>(resy, primeid) };
+            ulonglong2 res = { modreduce<ALGO_SHOUP>(resx, primeid), modreduce<ALGO_SHOUP>(resy, primeid) };
             ((ulonglong2*)a[j_])[idx] = res;
         }
     }
@@ -428,9 +428,9 @@ DecompAndModUpConv(void** __restrict__ a, const int __grid_constant__ n, void** 
 
                 assert(b[j_] != nullptr);
                 if (!ISU64(primeid_j)) {
-                    ((uint32_t*)b[j_])[idx] = (uint32_t)modreduce<ALGO_NATIVE>(res, primeid_j);
+                    ((uint32_t*)b[j_])[idx] = (uint32_t)modreduce<ALGO_SHOUP>(res, primeid_j);
                 } else {
-                    ((uint64_t*)b[j_])[idx] = (uint64_t)modreduce<ALGO_NATIVE>(res, primeid_j);
+                    ((uint64_t*)b[j_])[idx] = (uint64_t)modreduce<ALGO_SHOUP>(res, primeid_j);
                 }
             } else {
                 uint64_t res = 0;
@@ -578,9 +578,9 @@ DecompAndModUpConv_spec(void** __restrict__ a, const int __grid_constant__ n, vo
 
             assert(b[j_] != nullptr);
             if (!ISU64(primeid_j)) {
-                ((uint32_t*)b[j_])[idx] = (uint32_t)modreduce<ALGO_NATIVE>(res, primeid_j);
+                ((uint32_t*)b[j_])[idx] = (uint32_t)modreduce<ALGO_SHOUP>(res, primeid_j);
             } else {
-                ((uint64_t*)b[j_])[idx] = (uint64_t)modreduce<ALGO_NATIVE>(res, primeid_j);
+                ((uint64_t*)b[j_])[idx] = (uint64_t)modreduce<ALGO_SHOUP>(res, primeid_j);
             }
         }
     }
@@ -735,11 +735,11 @@ DecompAndModUpConv_spec(void** __restrict__ a, const int __grid_constant__ n, vo
                 assert(b[j_] != nullptr);
                 if (!ISU64(primeid_j))
                 {
-                    ((uint32_t*)b[j_])[idx] = (uint32_t)modreduce<ALGO_NATIVE>(res, primeid_j);
+                    ((uint32_t*)b[j_])[idx] = (uint32_t)modreduce<ALGO_SHOUP>(res, primeid_j);
                 }
                 else
                 {
-                    ((uint64_t*)b[j_])[idx] = (uint64_t)modreduce<ALGO_NATIVE>(res, primeid_j);
+                    ((uint64_t*)b[j_])[idx] = (uint64_t)modreduce<ALGO_SHOUP>(res, primeid_j);
                 }
             }
         }
@@ -857,9 +857,9 @@ DecompAndModUpConv_spec2(void** __restrict__ a, const int __grid_constant__ n, v
 
             assert(b[j_] != nullptr);
             if (!ISU64(primeid_j)) {
-                ((uint32_t*)b[j_])[idx] = (uint32_t)modreduce<ALGO_NATIVE>(resx, primeid_j);
+                ((uint32_t*)b[j_])[idx] = (uint32_t)modreduce<ALGO_SHOUP>(resx, primeid_j);
             } else {
-                ulonglong2 res = { modreduce<ALGO_NATIVE>(resx, primeid_j), modreduce<ALGO_NATIVE>(resy, primeid_j) };
+                ulonglong2 res = { modreduce<ALGO_SHOUP>(resx, primeid_j), modreduce<ALGO_SHOUP>(resy, primeid_j) };
                 ((ulonglong2*)b[j_])[idx] = res;
             }
         }
@@ -1041,15 +1041,15 @@ DecompAndModUpConv_spec2(void** __restrict__ a, const int __grid_constant__ n, v
                 assert(b[j_] != nullptr);
                 if (!ISU64(primeid_j))
                 {
-                    ((uint32_t*)b[j_])[idx] = (uint32_t)modreduce<ALGO_NATIVE>(resx, primeid_j);
+                    ((uint32_t*)b[j_])[idx] = (uint32_t)modreduce<ALGO_SHOUP>(resx, primeid_j);
                 }
                 else
                 {
                     ulonglong4 res = {
-                        modreduce<ALGO_NATIVE>(resx, primeid_j),
-                        modreduce<ALGO_NATIVE>(resy, primeid_j),
-                        modreduce<ALGO_NATIVE>(resz, primeid_j),
-                        modreduce<ALGO_NATIVE>(resw, primeid_j)
+                        modreduce<ALGO_SHOUP>(resx, primeid_j),
+                        modreduce<ALGO_SHOUP>(resy, primeid_j),
+                        modreduce<ALGO_SHOUP>(resz, primeid_j),
+                        modreduce<ALGO_SHOUP>(resw, primeid_j)
                     };
                     ((ulonglong4*)b[j_])[idx] = res;
                 }

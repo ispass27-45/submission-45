@@ -36,6 +36,7 @@ struct Constants {
 
     uint64_t N_shoup[MAXP];
     uint64_t one_shoup[MAXP];
+    uint64_t r64_shoup[MAXP];
     uint64_t N_inv[MAXP];
     uint64_t N_inv_shoup[MAXP];
     uint64_t root[MAXP];

@@ -158,6 +158,25 @@ __forceinline__ __device__ uint32_t Neal_reduce_32(const uint64_t c, const uint3
     return c_lo;
 }
 
+__forceinline__ __device__ uint64_t Shoup_reduce_128(const __uint128_t x, const int primeid) {
+    const uint64_t p = C_.primes[primeid];
+    const uint64_t inv64 = C_.one_shoup[primeid];
+    const uint64_t r64 = (uint64_t)0 - p * inv64;
+    const uint64_t hi = (uint64_t)(x >> 64);
+    const uint64_t lo = (uint64_t)x;
+
+    const uint64_t q1 = __umul64hi(hi, C_.r64_shoup[primeid]);
+    uint64_t t = hi * r64 - q1 * p;
+    t = (t >= p) ? t - p : t;
+
+    const uint64_t q2 = __umul64hi(lo, inv64);
+    uint64_t u = lo - q2 * p;
+    u = (u >= p) ? u - p : u;
+
+    const uint64_t r = t + u;
+    return (r >= p) ? r - p : r;
+}
+
 template <ALGO algo> __device__ uint32_t modreduce(const uint64_t a, const int primeid) {
 
     uint32_t res{ 0 };
@@ -173,9 +192,12 @@ template <ALGO algo> __device__ uint32_t modreduce(const uint64_t a, const int p
 
 template <ALGO algo> __device__ uint64_t modreduce(const __uint128_t a, const int primeid) {
 
-    if constexpr (algo >= 0 && algo <= 2) {
+    if constexpr (algo == ALGO_SHOUP) {
+
+        return Shoup_reduce_128(a, primeid);
+    } else if constexpr (algo >= 0 && algo <= 2) {
         return a % (__uint128_t)C_.primes[primeid];
-    } else if constexpr (algo == 3 || algo == 4) {
+    } else if constexpr (algo == 4) {
         return Neal_reduce_64(a, C_.prime_better_barret_mu[primeid], C_.primes[primeid], C_.prime_bits[primeid]);
     } else {
         assert("fp64 reduce not implemented" == nullptr);

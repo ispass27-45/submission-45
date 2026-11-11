@@ -251,7 +251,7 @@ __global__ void eval_batched_linear_w_sum_with_bias_(const __grid_constant__ int
                 result = modadd(result, weight, primeid);
         }
         if (blockIdx.y < target_limbsize[j])
-            ((uint64_t*)a[j][blockIdx.y])[idx] = modreduce<ALGO_NATIVE>((__uint128_t)result, primeid);
+            ((uint64_t*)a[j][blockIdx.y])[idx] = modreduce<ALGO_SHOUP>((__uint128_t)result, primeid);
     }
 }
 
@@ -283,7 +283,7 @@ __global__ void eval_linear_w_sum_complex_(const __grid_constant__ int n, void**
     }
     if (with_bias)
         res = modadd(res, Fsh[2 * n + half], primeid);
-    ((uint64_t*)a[blockIdx.y])[idx] = modreduce<ALGO_NATIVE>((__uint128_t)res, primeid);
+    ((uint64_t*)a[blockIdx.y])[idx] = modreduce<ALGO_SHOUP>((__uint128_t)res, primeid);
 }
 
 __global__ void eval_batched_linear_w_sum_complex_with_bias_(const __grid_constant__ int n,
@@ -332,7 +332,7 @@ __global__ void eval_batched_linear_w_sum_complex_with_bias_(const __grid_consta
         uint64_t result = res[j * blockDim.x];
         if (!isC1)
             result = modadd(result, Fsh[2 * (j * (n + 1) + n) + half], primeid);
-        ((uint64_t*)a[j][blockIdx.y])[idx] = modreduce<ALGO_NATIVE>((__uint128_t)result, primeid);
+        ((uint64_t*)a[j][blockIdx.y])[idx] = modreduce<ALGO_SHOUP>((__uint128_t)result, primeid);
     }
 }
 
@@ -372,11 +372,11 @@ __global__ void fusedDotKSK_2_(void** out1, void** sout1, void** out2, void** so
     }
 
     if (primeid < C_.L) {
-        ((uint64_t*)out1[pos_dec])[idx] = modreduce<ALGO_NATIVE>(aux1, primeid);
-        ((uint64_t*)out2[pos_dec])[idx] = modreduce<ALGO_NATIVE>(aux2, primeid);
+        ((uint64_t*)out1[pos_dec])[idx] = modreduce<ALGO_SHOUP>(aux1, primeid);
+        ((uint64_t*)out2[pos_dec])[idx] = modreduce<ALGO_SHOUP>(aux2, primeid);
     } else {
-        ((uint64_t*)sout1[primeid - C_.L])[idx] = modreduce<ALGO_NATIVE>(aux1, primeid);
-        ((uint64_t*)sout2[primeid - C_.L])[idx] = modreduce<ALGO_NATIVE>(aux2, primeid);
+        ((uint64_t*)sout1[primeid - C_.L])[idx] = modreduce<ALGO_SHOUP>(aux1, primeid);
+        ((uint64_t*)sout2[primeid - C_.L])[idx] = modreduce<ALGO_SHOUP>(aux2, primeid);
     }
 }
 
@@ -730,7 +730,7 @@ dotProductLtBatchedPt3___(void*** c0_out, void*** c1_out, void*** c0_in, void***
                     acc_this_thread[j * in_stride] = acc_this_thread[j * in_stride] + mult;
 
                 if (i == bStep - 1) {
-                    uint64_t res = modreduce<ALGO_NATIVE>(acc_this_thread[j * in_stride], primeid);
+                    uint64_t res = modreduce<ALGO_SHOUP>(acc_this_thread[j * in_stride], primeid);
                     ((uint64_t*)outputs[k * gStep + j][blockIdx.y])[idx] = res;
                 }
             }
